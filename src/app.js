@@ -2,12 +2,14 @@ import express from 'express'
 import cors from 'cors'
 import bodyParser from 'body-parser'
 import helmet from 'helmet'
+import session from 'express-session'
 import authRoute from './routes/authRoutes.js'
 import orderRoute from './routes/orderRoutes.js'
 import adminRoute from './routes/adminRoutes.js'
 import categoryRoute from './routes/categoryRoutes.js'
 import productRoute from './routes/productRoutes.js'
 import addressRoutes from './routes/addressRoutes.js'
+import paymentRoutes from './routes/paymentRoutes.js'
 import { errorHandler } from './middlewares/error-handler.js'
 import swaggerUi from 'swagger-ui-express';
 import fs from 'fs';
@@ -28,6 +30,13 @@ app.use(
   })
 )
 
+app.use(session({
+  secret: process.env.SESSION_SECRET || 'secret',
+  resave: false,
+  saveUninitialized: true,
+  cookie: { secure: true }
+}));
+
 app.get('/', (req, res) => {
   res.send(`Welcome to the Omorix API`)
 })
@@ -38,6 +47,7 @@ app.use('/api', categoryRoute)
 app.use('/api/orders', orderRoute)
 app.use('/api', productRoute)
 app.use('/api/addresses', addressRoutes)
+app.use('/api/payments', paymentRoutes)
 
 
 const swaggerDocument = YAML.parse(fs.readFileSync('./docs/openapi.yaml', 'utf8'));
