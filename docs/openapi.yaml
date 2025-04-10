@@ -363,7 +363,7 @@ components:
         sku:
           type: string
         isActive:
-          type: boolean
+          type: Enum
         featuredImage:
           type: string
           format: base64
@@ -411,9 +411,6 @@ components:
           description: Always 0, stock managed by ProductVariant
         sku:
           type: string
-        isActive:
-          type: boolean
-          default: true
         categoryIds:
           type: array
           items:
@@ -475,8 +472,6 @@ components:
           description: Always 0, stock managed by ProductVariant
         sku:
           type: string
-        isActive:
-          type: boolean
         categoryIds:
           type: array
           items:
