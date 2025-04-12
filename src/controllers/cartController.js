@@ -53,6 +53,72 @@ async function getCartItems(cartId) {
   }
 }
 
+const transformCartItems = (items, baseUrl) => {
+  return items.map((item) => {
+    const product = item.product;
+    const variant = item.variantId ? product.variants.find((v) => v.id === item.variantId) : null;
+
+    // Create a transformed product with proper image URLs
+    const transformedProduct = {
+      id: product.id,
+      name: product.name,
+      slug: product.slug,
+      description: product.description,
+      price: parseFloat(product.price),
+      discountPercentage: product.discountPercentage || 0,
+      stockQuantity: product.stockQuantity,
+      sku: product.sku,
+      isActive: product.isActive,
+      featuredImageUrl: null, // We'll set this below
+      createdAt: product.createdAt,
+      updatedAt: product.updatedAt,
+      variants: variant
+        ? [
+            {
+              id: variant.id,
+              productId: variant.productId,
+              size: variant.size,
+              color: variant.color,
+              material: variant.material,
+              additionalAttributes: variant.additionalAttributes || null,
+              price: parseFloat(variant.price || product.price),
+              stockQuantity: null,
+              sku: variant.sku,
+              createdAt: variant.createdAt,
+              updatedAt: variant.updatedAt,
+            },
+          ]
+        : [],
+    };
+
+    // If product has images array, use the first one as featured image URL
+    if (product.images && product.images.length > 0) {
+      // Find default image or use first one
+      const defaultImage = product.images.find((img) => img.isDefault) || product.images[0];
+      transformedProduct.featuredImageUrl = `${baseUrl}/api/products/images/${defaultImage.id}`;
+    } else if (product.featuredImage) {
+      // If this is an ID, use it for the URL
+      if (typeof product.featuredImage === 'string' && !product.featuredImage.startsWith('data:')) {
+        transformedProduct.featuredImageUrl = `${baseUrl}/api/products/images/${product.featuredImage}`;
+      }
+      // Otherwise, don't include the base64 data
+    }
+
+    return {
+      id: item.id,
+      cartId: item.cartId,
+      productId: item.productId,
+      variantId: item.variantId,
+      quantity: item.quantity,
+      unitPrice: parseFloat(item.unitPrice || product.price),
+      addedAt: item.addedAt,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+      product: transformedProduct,
+    };
+  });
+};
+
 // export const getCart = async (req, res, next) => {
 //   try {
 //     let cart;
