@@ -7,6 +7,7 @@ import {
   Order,
   OrderItem,
   User,
+  ProductImage,
 } from '../models/index.js';
 import ApiResponse from '../utils/ApiResponse.js';
 import {
