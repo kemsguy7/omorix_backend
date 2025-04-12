@@ -44,10 +44,129 @@ async function generateAccessToken() {
  * @param {Object} orderData The order data
  * @returns {Promise<Object>} The created PayPal order
  */
+// export async function createPayPalOrder(orderData) {
+//   try {
+//     const accessToken = await generateAccessToken();
+
+//     const payload = {
+//       intent: 'CAPTURE',
+//       purchase_units: [
+//         {
+//           reference_id: orderData.orderNumber,
+//           description: `Order #${orderData.orderNumber}`,
+//           custom_id: orderData.id,
+//           amount: {
+//             currency_code: 'USD',
+//             value: orderData.totalAmount.toFixed(2),
+//             breakdown: {
+//               item_total: {
+//                 currency_code: 'USD',
+//                 value: orderData.subtotal.toFixed(2),
+//               },
+//               shipping: {
+//                 currency_code: 'USD',
+//                 value: (orderData.deliveryFee || 0).toFixed(2),
+//               },
+//               tax_total: {
+//                 currency_code: 'USD',
+//                 value: (orderData.tax || 0).toFixed(2),
+//               },
+//               discount: {
+//                 currency_code: 'USD',
+//                 value: (orderData.discount || 0).toFixed(2),
+//               },
+//             },
+//           },
+//           items: orderData.items.map((item) => ({
+//             name: item.name || `Product ID: ${item.productId}`,
+//             unit_amount: {
+//               currency_code: 'USD',
+//               value: item.unitPrice.toFixed(2),
+//             },
+//             quantity: item.quantity.toString(),
+//             sku: item.productId,
+//           })),
+//           shipping: {
+//             name: {
+//               full_name: `${orderData.firstName} ${orderData.lastName}`,
+//             },
+//             address: {
+//               address_line_1: orderData.deliveryAddress,
+//               admin_area_2: orderData.city,
+//               postal_code: orderData.postCode,
+//               country_code: 'US',
+//             },
+//           },
+//         },
+//       ],
+//       application_context: {
+//         brand_name: process.env.COMPANY_NAME || 'Your E-Commerce Store',
+//         landing_page: 'BILLING',
+//         shipping_preference: 'SET_PROVIDED_ADDRESS',
+//         user_action: 'PAY_NOW',
+//         return_url: `${process.env.FRONTEND_URL || 'http://localhost:5174'}/order-completed`,
+//         cancel_url: `${process.env.FRONTEND_URL || 'http://localhost:5174'}/checkout/cancel`,
+//       },
+//     };
+
+//     const response = await axios({
+//       method: 'post',
+//       url: `${PAYPAL_API_BASE}/v2/checkout/orders`,
+//       headers: {
+//         'Content-Type': 'application/json',
+//         Authorization: `Bearer ${accessToken}`,
+//       },
+//       data: payload,
+//     });
+
+//     return response.data;
+//   } catch (error) {
+//     console.error('Failed to create PayPal order:', error.message);
+//     if (error.response) {
+//       console.error('Response data:', error.response.data);
+//       console.error('Response status:', error.response.status);
+//     }
+//     throw new Error('Failed to create PayPal order');
+//   }
+// }
+
+// Enhancements to the createPayPalOrder function in paypalService.js
+// This adds better validation and error handling
+
+/**
+ * Create a PayPal order
+ * @param {Object} orderData The order data
+ * @returns {Promise<Object>} The created PayPal order
+ */
 export async function createPayPalOrder(orderData) {
   try {
+    // Validate required parameters
+    if (!orderData || !orderData.id) {
+      throw new Error('Missing required field: id');
+    }
+
+    if (!orderData.orderNumber) {
+      throw new Error('Missing required field: orderNumber');
+    }
+
+    if (isNaN(orderData.totalAmount) || orderData.totalAmount <= 0) {
+      console.error(`Invalid totalAmount: ${orderData.totalAmount}`);
+      throw new Error(`Invalid totalAmount: must be a positive number`);
+    }
+
+    if (!Array.isArray(orderData.items) || orderData.items.length === 0) {
+      throw new Error('Order must have at least one item');
+    }
+
+    // Log detailed info about what we're processing
+    console.log(`Creating PayPal order for order ID: ${orderData.id}`);
+    console.log(`Order number: ${orderData.orderNumber}`);
+    console.log(`Total amount: ${orderData.totalAmount}`);
+    console.log(`Items count: ${orderData.items.length}`);
+
     const accessToken = await generateAccessToken();
 
+    // Prepare the PayPal payload
     const payload = {
       intent: 'CAPTURE',
       purchase_units: [
@@ -81,34 +200,56 @@ export async function createPayPalOrder(orderData) {
             name: item.name || `Product ID: ${item.productId}`,
             unit_amount: {
               currency_code: 'USD',
-              value: item.unitPrice.toFixed(2),
+              value: parseFloat(item.unitPrice).toFixed(2),
             },
             quantity: item.quantity.toString(),
             sku: item.productId,
           })),
-          shipping: {
-            name: {
-              full_name: `${orderData.firstName} ${orderData.lastName}`,
-            },
-            address: {
-              address_line_1: orderData.deliveryAddress,
-              admin_area_2: orderData.city,
-              postal_code: orderData.postCode,
-              country_code: 'US',
-            },
-          },
+          shipping: orderData.deliveryAddress
+            ? {
+                name: {
+                  full_name:
+                    `${orderData.firstName || ''} ${orderData.lastName || ''}`.trim() || 'Customer',
+                },
+                address: {
+                  address_line_1: orderData.deliveryAddress || '',
+                  admin_area_2: orderData.city || '',
+                  postal_code: orderData.postCode || '',
+                  country_code: 'US',
+                },
+              }
+            : undefined,
         },
       ],
       application_context: {
         brand_name: process.env.COMPANY_NAME || 'Your E-Commerce Store',
         landing_page: 'BILLING',
-        shipping_preference: 'SET_PROVIDED_ADDRESS',
+        shipping_preference: orderData.deliveryAddress ? 'SET_PROVIDED_ADDRESS' : 'NO_SHIPPING',
         user_action: 'PAY_NOW',
         return_url: `${process.env.FRONTEND_URL || 'http://localhost:5174'}/order-completed`,
         cancel_url: `${process.env.FRONTEND_URL || 'http://localhost:5174'}/checkout/cancel`,
       },
     };
 
+    // Check payloads before sending - validate amount calculations
+    const totalBreakdown =
+      parseFloat(payload.purchase_units[0].amount.breakdown.item_total.value) +
+      parseFloat(payload.purchase_units[0].amount.breakdown.shipping.value) +
+      parseFloat(payload.purchase_units[0].amount.breakdown.tax_total.value) -
+      parseFloat(payload.purchase_units[0].amount.breakdown.discount.value);
+
+    const formattedTotal = parseFloat(totalBreakdown.toFixed(2));
+    const formattedOrderTotal = parseFloat(parseFloat(orderData.totalAmount).toFixed(2));
+
+    // Validate that totals match (within a small margin for rounding errors)
+    if (Math.abs(formattedTotal - formattedOrderTotal) > 0.01) {
+      console.warn(
+        `PayPal amount mismatch: calculated total ${formattedTotal} doesn't match order total ${formattedOrderTotal}`,
+      );
+      console.warn('Using order total as the final amount');
+    }
+
+    // Make the request to PayPal
     const response = await axios({
       method: 'post',
       url: `${PAYPAL_API_BASE}/v2/checkout/orders`,
@@ -119,14 +260,29 @@ export async function createPayPalOrder(orderData) {
       data: payload,
     });
 
+    console.log(`PayPal order created: ${response.data.id}`);
+
     return response.data;
   } catch (error) {
     console.error('Failed to create PayPal order:', error.message);
+
     if (error.response) {
-      console.error('Response data:', error.response.data);
+      console.error('Response data:', JSON.stringify(error.response.data));
       console.error('Response status:', error.response.status);
+
+      // Provide more detailed error information
+      const paypalError = error.response.data;
+
+      if (paypalError.details && paypalError.details.length > 0) {
+        const detailErrors = paypalError.details
+          .map((detail) => `${detail.issue}: ${detail.description}`)
+          .join('; ');
+
+        throw new Error(`PayPal error: ${detailErrors}`);
+      }
     }
-    throw new Error('Failed to create PayPal order');
+
+    throw new Error(`Failed to create PayPal order: ${error.message}`);
   }
 }
 

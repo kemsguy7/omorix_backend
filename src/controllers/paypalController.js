@@ -20,10 +20,93 @@ import sequelize from '../config/database.js';
  * @param {Object} res - Express response object
  * @param {Function} next - Express next middleware function
  */
+// export const createPaymentOrder = async (req, res, next) => {
+//   const { orderId } = req.params;
+
+//   try {
+//     // Find the order
+//     const order = await Order.findByPk(orderId, {
+//       include: [
+//         {
+//           model: OrderItem,
+//           as: 'items',
+//           include: [
+//             {
+//               model: Product,
+//               as: 'product',
+//               attributes: ['name'],
+//             },
+//             {
+//               model: ProductVariant,
+//               as: 'variant',
+//               attributes: ['size', 'color'],
+//             },
+//           ],
+//         },
+//       ],
+//     });
+
+//     if (!order) {
+//       return ApiResponse.error(res, ERROR_MESSAGES.ORDER_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
+//     }
+
+//     // Check if the order belongs to the user or is a guest order
+//     if (order.userId && req.user && order.userId !== req.user.id) {
+//       return ApiResponse.error(res, ERROR_MESSAGES.UNAUTHORIZED, HTTP_STATUS_CODES.FORBIDDEN);
+//     }
+
+//     // Prepare the order for PayPal
+//     const orderData = {
+//       id: order.id,
+//       orderNumber: order.orderNumber,
+//       totalAmount: parseFloat(order.totalAmount),
+//       subtotal: parseFloat(order.subtotal),
+//       tax: parseFloat(order.tax || 0),
+//       deliveryFee: parseFloat(order.deliveryFee || order.shippingCost || 0),
+//       discount: parseFloat(order.discount || 0),
+//       firstName: order.firstName || order.shippingFirstName,
+//       lastName: order.lastName || order.shippingLastName,
+//       deliveryAddress: order.deliveryAddress || order.shippingAddress,
+//       city: order.city || order.shippingCity,
+//       postCode: order.postCode || order.shippingZip,
+//       items: order.items.map((item) => ({
+//         productId: item.productId,
+//         name: item.product?.name || `Product ID: ${item.productId}`,
+//         unitPrice: parseFloat(item.unitPrice),
+//         quantity: item.quantity,
+//       })),
+//     };
+
+//     // Create the PayPal order
+//     const paypalOrder = await createPayPalOrder(orderData);
+
+//     // Update the order with the PayPal order ID
+//     await order.update({
+//       paypalOrderId: paypalOrder.id,
+//     });
+
+//     return ApiResponse.success(res, 'PayPal order created', {
+//       paypalOrderId: paypalOrder.id,
+//       approvalUrl: paypalOrder.links.find((link) => link.rel === 'approve').href,
+//     });
+//   } catch (error) {
+//     console.error('Error creating PayPal order:', error);
+//     next(error);
+//   }
+// };
+
+// THIRD FIX
 export const createPaymentOrder = async (req, res, next) => {
   const { orderId } = req.params;
 
   try {
+    // Add validation for orderId
+    if (!orderId) {
+      return ApiResponse.error(res, 'Order ID is required', HTTP_STATUS_CODES.BAD_REQUEST);
+    }
+
+    console.log(`Creating PayPal payment for order: ${orderId}`);
+
     // Find the order
     const order = await Order.findByPk(orderId, {
       include: [
@@ -47,6 +130,7 @@ export const createPaymentOrder = async (req, res, next) => {
     });
 
     if (!order) {
+      console.error(`Order not found with ID: ${orderId}`);
       return ApiResponse.error(res, ERROR_MESSAGES.ORDER_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
     }
 
@@ -55,7 +139,28 @@ export const createPaymentOrder = async (req, res, next) => {
       return ApiResponse.error(res, ERROR_MESSAGES.UNAUTHORIZED, HTTP_STATUS_CODES.FORBIDDEN);
     }
 
-    // Prepare the order for PayPal
+    // Check if the order already has a PayPal order ID
+    if (order.paypalOrderId) {
+      // Try to get the existing PayPal order details
+      try {
+        const existingOrder = await getPayPalOrderDetails(order.paypalOrderId);
+        const approvalUrl = existingOrder.links.find((link) => link.rel === 'approve')?.href;
+
+        // If it's valid and not complete, return it
+        if (existingOrder && existingOrder.status !== 'COMPLETED') {
+          return ApiResponse.success(res, 'PayPal order exists', {
+            paypalOrderId: order.paypalOrderId,
+            approvalUrl: approvalUrl,
+          });
+        }
+        // Otherwise, create a new one (fall through)
+      } catch (error) {
+        console.log(`Error fetching existing PayPal order: ${error.message}`);
+        // If we can't retrieve the existing order, create a new one (fall through)
+      }
+    }
+
+    // Prepare the order for PayPal - make sure all values are properly converted
     const orderData = {
       id: order.id,
       orderNumber: order.orderNumber,
@@ -77,6 +182,14 @@ export const createPaymentOrder = async (req, res, next) => {
       })),
     };
 
+    // Log the order data for debugging
+    console.log('Creating PayPal order with data:', {
+      orderId: orderData.id,
+      orderNumber: orderData.orderNumber,
+      totalAmount: orderData.totalAmount,
+      itemCount: orderData.items.length,
+    });
+
     // Create the PayPal order
     const paypalOrder = await createPayPalOrder(orderData);
 
@@ -91,69 +204,15 @@ export const createPaymentOrder = async (req, res, next) => {
     });
   } catch (error) {
     console.error('Error creating PayPal order:', error);
-    next(error);
+
+    // Provide a more detailed error response
+    return ApiResponse.error(
+      res,
+      `Error creating PayPal order: ${error.message}`,
+      HTTP_STATUS_CODES.INTERNAL_SERVER_ERROR,
+    );
   }
 };
-
-/**
- * Capture a PayPal payment
- * @param {Object} req - Express request object
- * @param {Object} res - Express response object
- * @param {Function} next - Express next middleware function
- */
-// export const capturePayment = async (req, res, next) => {
-//     const { paypalOrderId } = req.params;
-
-//     let transaction;
-//     try {
-//         transaction = await sequelize.transaction();
-
-//         // Find the order by PayPal order ID
-//         const order = await Order.findOne({
-//             where: { paypalOrderId },
-//             include: [{ model: OrderItem, as: 'items' }],
-//             transaction
-//         });
-
-//         if (!order) {
-//             if (transaction) await transaction.rollback();
-//             return ApiResponse.error(res, ERROR_MESSAGES.ORDER_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
-//         }
-
-//         // Capture the payment
-//         const captureData = await capturePayPalPayment(paypalOrderId);
-
-//         // Update the order with payment details
-//         const captureId = captureData.purchase_units[0].payments.captures[0].id;
-//         const paymentStatus = captureData.status === 'COMPLETED' ? PAYMENT_STATUS.PAID : PAYMENT_STATUS.PENDING;
-
-//         await order.update({
-//             status: ORDER_STATUS.PROCESSING,
-//             paymentStatus,
-//             paypalCaptureId: captureId,
-//             paidAt: new Date()
-//         }, { transaction });
-
-//         // If payment is successful, send confirmation email
-//         if (paymentStatus === PAYMENT_STATUS.PAID) {
-//             await sendOrderConfirmationEmail(order.email, order, order.items);
-//         }
-
-//         await transaction.commit();
-
-//         return ApiResponse.success(res, 'Payment captured successfully', {
-//             orderId: order.id,
-//             orderNumber: order.orderNumber,
-//             status: order.status,
-//             paymentStatus,
-//             captureId
-//         });
-//     } catch (error) {
-//         if (transaction) await transaction.rollback();
-//         console.error('Error capturing PayPal payment:', error);
-//         next(error);
-//     }
-// };
 
 /**
  * Capture a PayPal payment
