@@ -3394,6 +3394,225 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /admin/orders/stats:
+    get:
+      summary: Get order statistics
+      description: Retrieves order statistics for the admin dashboard.
+      tags:
+        - Admin
+        - Orders
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: period
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [week, month, year, all]
+            default: month
+      responses:
+        '200':
+          description: Order statistics retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          period:
+                            type: string
+                            enum: [week, month, year, all]
+                          orderCount:
+                            type: integer
+                            description: Total number of orders
+                          ordersChange:
+                            type: integer
+                            description: Percentage change in orders compared to previous period
+                          customerCount:
+                            type: integer
+                            description: Total number of customers who placed orders
+                          customersChange:
+                            type: integer
+                            description: Percentage change in customers compared to previous period
+                          pendingOrders:
+                            type: integer
+                            description: Number of pending orders
+                          processingOrders:
+                            type: integer
+                            description: Number of processing orders
+                          shippedOrders:
+                            type: integer
+                            description: Number of shipped orders
+                          deliveredOrders:
+                            type: integer
+                            description: Number of delivered orders
+                          canceledOrders:
+                            type: integer
+                            description: Number of canceled orders
+                          orderStatusCounts:
+                            type: object
+                            properties:
+                              pending:
+                                type: integer
+                              processing:
+                                type: integer
+                              shipped:
+                                type: integer
+                              delivered:
+                                type: integer
+                              canceled:
+                                type: integer
+                          recentOrders:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/Order'
+        '401':
+          description: Unauthorized - User must be authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden - Admin access required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /admin/sales/stats:
+    get:
+      summary: Get sales statistics
+      description: Retrieves sales statistics for the admin dashboard.
+      tags:
+        - Admin
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: period
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [year, all]
+            default: year
+      responses:
+        '200':
+          description: Sales statistics retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          period:
+                            type: string
+                            enum: [year, all]
+                          salesData:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                name:
+                                  type: string
+                                  description: Month name (Jan, Feb, etc.)
+                                value:
+                                  type: number
+                                  description: Sales amount for that month
+                          pieData:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                name:
+                                  type: string
+                                  description: Category name
+                                value:
+                                  type: number
+                                  description: Sales amount for that category
+                          totalSales:
+                            type: number
+                            description: Total sales amount
+        '401':
+          description: Unauthorized - User must be authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden - Admin access required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /admin/products/stats:
+    get:
+      summary: Get product statistics
+      description: Retrieves product statistics for the admin dashboard.
+      tags:
+        - Admin
+        - Products
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Product statistics retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          totalProducts:
+                            type: integer
+                            description: Total number of products
+                          outOfStock:
+                            type: integer
+                            description: Number of out-of-stock products
+                          lowStock:
+                            type: integer
+                            description: Number of low-stock products (less than 10)
+                          lowStockProducts:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                  format: uuid
+                                name:
+                                  type: string
+                                sku:
+                                  type: string
+                                stockQuantity:
+                                  type: integer
+                                price:
+                                  type: number
+        '401':
+          description: Unauthorized - User must be authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden - Admin access required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /payments/paypal/create/{orderId}:
     post:
       summary: Create a PayPal order for an existing order
