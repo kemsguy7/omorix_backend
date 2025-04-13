@@ -6,7 +6,7 @@ import {
   HTTP_STATUS_CODES,
   ERROR_MESSAGES,
   ORDER_STATUS,
-  SHIPPING_METHODS
+  SHIPPING_METHODS,
 } from '../constants/constant.js';
 
 // Helper function to transform order images
@@ -89,7 +89,9 @@ export const placeOrder = async (req, res, next) => {
 
         // Validate stock using Product.stockQuantity
         if (product.stockQuantity < item.quantity) {
-          throw new Error(`Insufficient stock for product ${product.name} (available: ${product.stockQuantity})`);
+          throw new Error(
+            `Insufficient stock for product ${product.name} (available: ${product.stockQuantity})`,
+          );
         }
 
         // Determine unit price
@@ -100,7 +102,8 @@ export const placeOrder = async (req, res, next) => {
           if (!variant || variant.productId !== item.productId) {
             throw new Error(`Invalid variant ${item.variantId} for product ${item.productId}`);
           }
-          unitPrice = variant.price !== null ? parseFloat(variant.price) : parseFloat(product.price);
+          unitPrice =
+            variant.price !== null ? parseFloat(variant.price) : parseFloat(product.price);
         } else {
           unitPrice = parseFloat(product.price);
         }
@@ -118,7 +121,9 @@ export const placeOrder = async (req, res, next) => {
         const snapshot = {
           name: product.name,
           price: unitPrice.toFixed(2),
-          variant: variant ? { size: variant.size, color: variant.color, material: variant.material } : null,
+          variant: variant
+            ? { size: variant.size, color: variant.color, material: variant.material }
+            : null,
           imageId: defaultImage ? defaultImage.id : null,
         };
 
@@ -132,7 +137,7 @@ export const placeOrder = async (req, res, next) => {
           discount: 0.0,
           productSnapshot: snapshot,
         };
-      })
+      }),
     );
 
     // Calculate financials
@@ -162,7 +167,7 @@ export const placeOrder = async (req, res, next) => {
         email: email || (await User.findByPk(req.user.id, { transaction: t })).email,
         paymentMethod,
       },
-      { transaction: t }
+      { transaction: t },
     );
 
     // Assign orderId to items
@@ -178,9 +183,9 @@ export const placeOrder = async (req, res, next) => {
       items.map(async (item) => {
         await Product.update(
           { stockQuantity: sequelize.literal(`"stockQuantity" - ${item.quantity}`) },
-          { where: { id: item.productId }, transaction: t }
+          { where: { id: item.productId }, transaction: t },
         );
-      })
+      }),
     );
 
     await t.commit();
@@ -210,7 +215,7 @@ export const placeOrder = async (req, res, next) => {
       res,
       'Order placed successfully',
       transformedOrder,
-      HTTP_STATUS_CODES.CREATED
+      HTTP_STATUS_CODES.CREATED,
     );
   } catch (error) {
     if (t) await t.rollback();
@@ -347,7 +352,7 @@ export const cancelOrder = async (req, res, next) => {
       return ApiResponse.error(
         res,
         ERROR_MESSAGES.ORDER_ALREADY_SHIPPED,
-        HTTP_STATUS_CODES.FORBIDDEN
+        HTTP_STATUS_CODES.FORBIDDEN,
       );
     }
 
@@ -356,7 +361,7 @@ export const cancelOrder = async (req, res, next) => {
       return ApiResponse.error(
         res,
         ERROR_MESSAGES.ORDER_ALREADY_CANCELED,
-        HTTP_STATUS_CODES.CONFLICT
+        HTTP_STATUS_CODES.CONFLICT,
       );
     }
 
@@ -370,9 +375,9 @@ export const cancelOrder = async (req, res, next) => {
       items.map(async (item) => {
         await Product.update(
           { stockQuantity: sequelize.literal(`"stockQuantity" + ${item.quantity}`) },
-          { where: { id: item.productId }, transaction: t }
+          { where: { id: item.productId }, transaction: t },
         );
-      })
+      }),
     );
 
     await order.update(
@@ -381,7 +386,7 @@ export const cancelOrder = async (req, res, next) => {
         cancelledAt: new Date(),
         cancelReason: cancelReason || 'Customer request',
       },
-      { transaction: t }
+      { transaction: t },
     );
 
     await t.commit();

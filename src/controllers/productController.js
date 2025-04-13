@@ -522,8 +522,6 @@
 //   }
 // };
 
-
-
 import {
   Product,
   ProductCategory,
@@ -816,7 +814,7 @@ export const createProduct = async (req, res, next) => {
       if (validStatuses.includes(isActive)) {
         normalizedStatus = isActive;
       } else {
-        const matchedStatus = validStatuses.find(s => s.toLowerCase() === normalizedInput);
+        const matchedStatus = validStatuses.find((s) => s.toLowerCase() === normalizedInput);
         if (matchedStatus) normalizedStatus = matchedStatus;
       }
     }
@@ -831,15 +829,17 @@ export const createProduct = async (req, res, next) => {
         stockQuantity: stockQuantity || 0, // Centralized stock
         sku,
         isActive: normalizedStatus,
-        featuredImage: req.files && req.files.length > 0 ? req.files[0].buffer.toString('base64') : null,
+        featuredImage:
+          req.files && req.files.length > 0 ? req.files[0].buffer.toString('base64') : null,
       },
-      { transaction: t }
+      { transaction: t },
     );
 
     if (req.files && req.files.length > 0) {
       const MAX_FILE_SIZE = 5 * 1024 * 1024;
       const imageData = req.files.map((file, index) => {
-        if (file.size > MAX_FILE_SIZE) throw new Error(`File ${file.originalname} exceeds maximum size of 5MB`);
+        if (file.size > MAX_FILE_SIZE)
+          throw new Error(`File ${file.originalname} exceeds maximum size of 5MB`);
         return {
           id: uuidv4(),
           productId: product.id,
@@ -900,7 +900,11 @@ export const createProduct = async (req, res, next) => {
       include: [
         { model: Category, as: 'categories', through: { attributes: [] } },
         { model: ProductVariant, as: 'variants' },
-        { model: ProductImage, as: 'images', attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'] },
+        {
+          model: ProductImage,
+          as: 'images',
+          attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
+        },
       ],
     });
 
@@ -924,7 +928,8 @@ export const updateProduct = async (req, res, next) => {
 
     const updatedData = { ...req.body };
     if (req.file) updatedData.featuredImage = req.file.buffer.toString('base64');
-    if (updatedData.name) updatedData.slug = slugify(updatedData.name, { lower: true, strict: true });
+    if (updatedData.name)
+      updatedData.slug = slugify(updatedData.name, { lower: true, strict: true });
     await product.update(updatedData, { transaction: t }); // stockQuantity updated here if provided
 
     if (req.body.categoryIds) {
@@ -974,7 +979,11 @@ export const updateProduct = async (req, res, next) => {
       include: [
         { model: Category, as: 'categories', through: { attributes: [] } },
         { model: ProductVariant, as: 'variants' },
-        { model: ProductImage, as: 'images', attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'] },
+        {
+          model: ProductImage,
+          as: 'images',
+          attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
+        },
       ],
     });
 
@@ -1018,7 +1027,11 @@ export const updateStock = async (req, res, next) => {
     const updatedProduct = await Product.findByPk(product.id, {
       include: [
         { model: ProductVariant, as: 'variants' },
-        { model: ProductImage, as: 'images', attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'] },
+        {
+          model: ProductImage,
+          as: 'images',
+          attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
+        },
       ],
     });
     const baseUrl = `${req.protocol}://${req.get('host')}`;
