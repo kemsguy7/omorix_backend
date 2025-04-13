@@ -467,7 +467,7 @@ export const checkout = async (req, res, next) => {
     if (!cart) throw new Error(ERROR_MESSAGES.CART_NOT_FOUND);
 
     const items = await CartItem.findAll({ where: { cartId: cart.id }, transaction: t });
-    // if (!items.length) throw new Error(ERROR_MESSAGES.CART_EMPTY);
+    if (!items.length) throw new Error(ERROR_MESSAGES.CART_EMPTY);
 
     const productIds = items.map((item) => item.productId);
     const variantIds = items.map((item) => item.variantId).filter(Boolean);
