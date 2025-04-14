@@ -478,12 +478,26 @@ export const getProductsByCategory = async (req, res, next) => {
     if (sort === 'price_asc') order = [['price', 'ASC']];
     if (sort === 'price_desc') order = [['price', 'DESC']];
 
+    // First, get the category and its full hierarchy
+    const mainCategory = await Category.findByPk(req.params.id, { paranoid: false });
+    if (!mainCategory) {
+      return ApiResponse.error(res, ERROR_MESSAGES.CATEGORY_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
+    }
+
+    // Get all subcategory IDs recursively
+    const subcategoryIds = await getCategoryTreeIds(mainCategory.id);
+    const allCategoryIds = [mainCategory.id, ...subcategoryIds];
+
+    // Find products associated with any category in the tree
     const products = await Product.findAll({
       include: [
         {
           model: Category,
           as: 'categories',
-          where: { id: req.params.id, ...(isActive ? { isActive } : {}) },
+          where: {
+            id: { [Op.in]: allCategoryIds },
+            ...(isActive ? { isActive } : {}),
+          },
           through: { attributes: [] },
           paranoid: false,
         },
@@ -500,12 +514,16 @@ export const getProductsByCategory = async (req, res, next) => {
       order,
     });
 
+    // Count total products
     const total = await Product.count({
       include: [
         {
           model: Category,
           as: 'categories',
-          where: { id: req.params.id, ...(isActive ? { isActive } : {}) },
+          where: {
+            id: { [Op.in]: allCategoryIds },
+            ...(isActive ? { isActive } : {}),
+          },
           paranoid: false,
         },
       ],
@@ -514,11 +532,32 @@ export const getProductsByCategory = async (req, res, next) => {
     const baseUrl = `${req.protocol}://${req.get('host')}`;
     const transformedProducts = products.map((product) => transformProductData(product, baseUrl));
 
-    return ApiResponse.success(res, 'Products by category', {
+    return ApiResponse.success(res, 'Products by category tree', {
       products: transformedProducts,
       pagination: { limit, offset, total },
     });
   } catch (error) {
     next(error);
   }
+};
+
+// Helper function to recursively get all subcategory IDs in a category tree
+const getCategoryTreeIds = async (categoryId) => {
+  const subcategories = await Category.findAll({
+    where: { parentId: categoryId },
+    paranoid: false,
+  });
+
+  if (!subcategories || subcategories.length === 0) {
+    return [];
+  }
+
+  // Get direct subcategory IDs
+  const subcategoryIds = subcategories.map((subcat) => subcat.id);
+
+  // Recursively get sub-subcategory IDs
+  const deeperIds = await Promise.all(subcategoryIds.map((id) => getCategoryTreeIds(id)));
+
+  // Flatten and combine all IDs
+  return [...subcategoryIds, ...deeperIds.flat()];
 };
