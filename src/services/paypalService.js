@@ -143,7 +143,7 @@ export async function createPayPalOrder(orderData) {
         },
       ],
       application_context: {
-        brand_name: process.env.COMPANY_NAME || 'Your E-Commerce Store',
+        brand_name: process.env.COMPANY_NAME || 'Omorix Shop',
         landing_page: 'BILLING',
         shipping_preference: 'SET_PROVIDED_ADDRESS',
         user_action: 'PAY_NOW',
