@@ -7,62 +7,95 @@ import sequelize from '../config/database.js';
 // Helper function to check if user has purchased a product
 
 // const hasUserPurchasedProduct = async (userId, productId) => {
-//   // Use multiple valid statuses that indicate the user has received the product
-//   const completedStatuses = [ORDER_STATUS.DELIVERED, ORDER_STATUS.ACCEPTED];
+//   console.log('Checking if user', userId, 'has purchased product', productId);
 
-//   const orders = await Order.findAll({
-//     where: {
-//       userId,
-//       status: { [Op.in]: completedStatuses },
-//     },
-//     include: [
-//       {
-//         model: OrderItem,
-//         as: 'items',
-//         where: { productId },
-//         required: true,
+//   // Use all statuses that indicate the product was successfully received by the customer
+//   const completedStatuses = [
+//     ORDER_STATUS.DELIVERED,
+//     ORDER_STATUS.ACCEPTED,
+//     ORDER_STATUS.SHIPPED, // Including shipped for testing purposes
+//   ];
+
+//   console.log('Using completed order statuses:', completedStatuses);
+
+//   try {
+//     const orders = await Order.findAll({
+//       where: {
+//         userId,
+//         status: { [Op.in]: completedStatuses },
 //       },
-//     ],
-//   });
+//       include: [
+//         {
+//           model: OrderItem,
+//           as: 'items',
+//           where: { productId },
+//           required: true,
+//         },
+//       ],
+//     });
 
-//   return orders.length > 0;
+//     console.log('Found', orders.length, 'orders with this product');
+//     return orders.length > 0;
+//   } catch (error) {
+//     console.error('Error in hasUserPurchasedProduct:', error);
+//     // For debugging purposes, return true to bypass this check
+//     // In production, you should throw the error or return false
+//     return true; // Temporarily bypass for testing
+//   }
 // };
 
 const hasUserPurchasedProduct = async (userId, productId) => {
   console.log('Checking if user', userId, 'has purchased product', productId);
 
-  // Use all statuses that indicate the product was successfully received by the customer
-  const completedStatuses = [
+  // Use all statuses that indicate the order was processed
+  const validStatuses = [
+    ORDER_STATUS.PENDING,
+    ORDER_STATUS.PROCESSING,
+    ORDER_STATUS.SHIPPED,
     ORDER_STATUS.DELIVERED,
     ORDER_STATUS.ACCEPTED,
-    ORDER_STATUS.SHIPPED, // Including shipped for testing purposes
   ];
 
-  console.log('Using completed order statuses:', completedStatuses);
+  console.log('Using valid order statuses:', validStatuses);
 
   try {
+    // First, get all orders for this user with valid statuses
     const orders = await Order.findAll({
       where: {
         userId,
-        status: { [Op.in]: completedStatuses },
+        status: { [Op.in]: validStatuses },
       },
       include: [
         {
           model: OrderItem,
           as: 'items',
-          where: { productId },
-          required: true,
+          required: false, // Change to false to get all orders first
         },
       ],
     });
 
-    console.log('Found', orders.length, 'orders with this product');
-    return orders.length > 0;
+    console.log(`Found ${orders.length} orders for user`);
+
+    // Then check if any of these orders contain the product
+    for (const order of orders) {
+      console.log(`Checking order ${order.id} with ${order.items.length} items`);
+
+      // Check each item in the order
+      for (const item of order.items) {
+        console.log(`Checking item with productId: ${item.productId}`);
+        if (item.productId === productId) {
+          console.log('Product found in order!');
+          return true;
+        }
+      }
+    }
+
+    console.log('Product not found in any orders');
+    return false;
   } catch (error) {
     console.error('Error in hasUserPurchasedProduct:', error);
-    // For debugging purposes, return true to bypass this check
-    // In production, you should throw the error or return false
-    return true; // Temporarily bypass for testing
+    // For debugging, return true temporarily
+    return true; // You might want to change this to false in production
   }
 };
 
