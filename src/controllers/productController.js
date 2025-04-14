@@ -386,6 +386,63 @@ export const getProductImage = async (req, res, next) => {
   }
 };
 
+// export const getAllProducts = async (req, res, next) => {
+//   try {
+//     const {
+//       limit = 10,
+//       offset = 0,
+//       categoriesId,
+//       isActive = PRODUCT_STATUS.ACTIVE,
+//       minPrice,
+//       maxPrice,
+//       sort = 'createdAt_desc',
+//     } = req.query;
+//     const where = {};
+
+//     if (isActive) where.isActive = isActive;
+//     if (minPrice || maxPrice) {
+//       where.price = {};
+//       if (minPrice) where.price[Op.gte] = parseFloat(minPrice);
+//       if (maxPrice) where.price[Op.lte] = parseFloat(maxPrice);
+//     }
+
+//     let order = [['createdAt', 'DESC']];
+//     if (sort === 'price_asc') order = [['price', 'ASC']];
+//     if (sort === 'price_desc') order = [['price', 'DESC']];
+
+//     const products = await Product.findAll({
+//       where,
+//       include: [
+//         { model: Category, as: 'categories', through: { attributes: [] } },
+//         { model: ProductVariant, as: 'variants' },
+//         {
+//           model: ProductImage,
+//           as: 'images',
+//           attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
+//           order: [['displayOrder', 'ASC']],
+//         },
+//       ],
+//       limit: parseInt(limit),
+//       offset: parseInt(offset),
+//       order,
+//       paranoid: false,
+//     });
+
+//     const total = await Product.count({ where });
+
+//     const baseUrl = `${req.protocol}://${req.get('host')}`;
+//     const transformedProducts = products.map((product) => transformProductData(product, baseUrl));
+
+//     return ApiResponse.success(res, 'Products retrieved', {
+//       products: transformedProducts,
+//       pagination: { limit, offset, total },
+//     });
+//   } catch (error) {
+//     next(error);
+//   }
+// };
+
+//updated  getAllProducts to handle the review statistics
 export const getAllProducts = async (req, res, next) => {
   try {
     const {
@@ -431,7 +488,16 @@ export const getAllProducts = async (req, res, next) => {
     const total = await Product.count({ where });
 
     const baseUrl = `${req.protocol}://${req.get('host')}`;
-    const transformedProducts = products.map((product) => transformProductData(product, baseUrl));
+
+    // Get review stats for each product
+    const transformedProducts = await Promise.all(
+      products.map(async (product) => {
+        const transformedProduct = transformProductData(product, baseUrl);
+        // Add review statistics to the transformed product
+        transformedProduct.reviews = await product.getReviewStatistics();
+        return transformedProduct;
+      }),
+    );
 
     return ApiResponse.success(res, 'Products retrieved', {
       products: transformedProducts,
