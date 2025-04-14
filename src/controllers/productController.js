@@ -442,6 +442,36 @@ export const getAllProducts = async (req, res, next) => {
   }
 };
 
+// export const getProductById = async (req, res, next) => {
+//   try {
+//     const product = await Product.findByPk(req.params.id, {
+//       include: [
+//         { model: Category, as: 'categories', through: { attributes: [] } },
+//         { model: ProductVariant, as: 'variants' },
+//         {
+//           model: ProductImage,
+//           as: 'images',
+//           attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
+//           order: [['displayOrder', 'ASC']],
+//         },
+//       ],
+//       paranoid: false,
+//     });
+
+//     if (!product) {
+//       return ApiResponse.error(res, ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
+//     }
+
+//     const baseUrl = `${req.protocol}://${req.get('host')}`;
+//     const transformedProduct = transformProductData(product, baseUrl);
+
+//     return ApiResponse.success(res, 'Product details', transformedProduct);
+//   } catch (error) {
+//     next(error);
+//   }
+// };
+
+// new getProductById function with review statistics
 export const getProductById = async (req, res, next) => {
   try {
     const product = await Product.findByPk(req.params.id, {
@@ -462,8 +492,14 @@ export const getProductById = async (req, res, next) => {
       return ApiResponse.error(res, ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
     }
 
+    // Get review statistics for the product
+    const reviewStats = await product.getReviewStatistics();
+
     const baseUrl = `${req.protocol}://${req.get('host')}`;
     const transformedProduct = transformProductData(product, baseUrl);
+
+    // Add review statistics to the transformed product
+    transformedProduct.reviews = reviewStats;
 
     return ApiResponse.success(res, 'Product details', transformedProduct);
   } catch (error) {

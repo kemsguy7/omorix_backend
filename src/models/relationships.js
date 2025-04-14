@@ -109,6 +109,13 @@ Wishlist.belongsTo(User, { foreignKey: 'userId' });
 Product.hasMany(Wishlist, { foreignKey: 'productId' });
 Wishlist.belongsTo(Product, { foreignKey: 'productId', as: 'product' });
 
+// In models/index.js
+//OrderItem.belongsTo(Product, { foreignKey: 'productId', as: 'product' });
+Product.hasMany(OrderItem, { foreignKey: 'productId', as: 'orderItems' });
+
+// Also make sure this association exists
+OrderItem.belongsTo(Order, { foreignKey: 'orderId', as: 'order' });
+
 export {
   User,
   Customer,
