@@ -573,6 +573,79 @@ export const getProductById = async (req, res, next) => {
   }
 };
 
+// export const getProductsByCategory = async (req, res, next) => {
+//   try {
+//     const { limit = 10, offset = 0, isActive = true, sort = 'createdAt_desc' } = req.query;
+//     let order = [['createdAt', 'DESC']];
+//     if (sort === 'price_asc') order = [['price', 'ASC']];
+//     if (sort === 'price_desc') order = [['price', 'DESC']];
+
+//     // First, get the category and its full hierarchy
+//     const mainCategory = await Category.findByPk(req.params.id, { paranoid: false });
+//     if (!mainCategory) {
+//       return ApiResponse.error(res, ERROR_MESSAGES.CATEGORY_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
+//     }
+
+//     // Get all subcategory IDs recursively
+//     const subcategoryIds = await getCategoryTreeIds(mainCategory.id);
+//     const allCategoryIds = [mainCategory.id, ...subcategoryIds];
+
+//     // Find products associated with any category in the tree
+//     const products = await Product.findAll({
+//       include: [
+//         {
+//           model: Category,
+//           as: 'categories',
+//           where: {
+//             id: { [Op.in]: allCategoryIds },
+//             ...(isActive ? { isActive } : {}),
+//           },
+//           through: { attributes: [] },
+//           paranoid: false,
+//         },
+//         { model: ProductVariant, as: 'variants' },
+//         {
+//           model: ProductImage,
+//           as: 'images',
+//           attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
+//           order: [['displayOrder', 'ASC']],
+//         },
+//       ],
+//       limit: parseInt(limit),
+//       offset: parseInt(offset),
+//       order,
+//     });
+
+//     // Count total products
+//     const total = await Product.count({
+//       include: [
+//         {
+//           model: Category,
+//           as: 'categories',
+//           where: {
+//             id: { [Op.in]: allCategoryIds },
+//             ...(isActive ? { isActive } : {}),
+//           },
+//           paranoid: false,
+//         },
+//       ],
+//     });
+
+//     const baseUrl = `${req.protocol}://${req.get('host')}`;
+//     const transformedProducts = products.map((product) => transformProductData(product, baseUrl));
+
+//     return ApiResponse.success(res, 'Products by category tree', {
+//       products: transformedProducts,
+//       pagination: { limit, offset, total },
+//     });
+//   } catch (error) {
+//     next(error);
+//   }
+// };
+
+// Helper function to recursively get all subcategory IDs in a category tree
+
+//updated getProductsByCategory to handle the review statistics
 export const getProductsByCategory = async (req, res, next) => {
   try {
     const { limit = 10, offset = 0, isActive = true, sort = 'createdAt_desc' } = req.query;
@@ -632,7 +705,16 @@ export const getProductsByCategory = async (req, res, next) => {
     });
 
     const baseUrl = `${req.protocol}://${req.get('host')}`;
-    const transformedProducts = products.map((product) => transformProductData(product, baseUrl));
+
+    // Get review stats for each product
+    const transformedProducts = await Promise.all(
+      products.map(async (product) => {
+        const transformedProduct = transformProductData(product, baseUrl);
+        // Add review statistics to the transformed product
+        transformedProduct.reviews = await product.getReviewStatistics();
+        return transformedProduct;
+      }),
+    );
 
     return ApiResponse.success(res, 'Products by category tree', {
       products: transformedProducts,
