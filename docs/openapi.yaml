@@ -353,6 +353,30 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ProductImage'
+        reviews:
+          type: object
+          properties:
+        avgRating:
+          type: number
+          format: float
+          description: Average product rating
+        totalReviews:
+          type: integer
+          description: Total number of reviews
+        distribution:
+          type: object
+          properties:
+            "1":
+              type: integer
+            "2":
+              type: integer
+            "3":
+              type: integer
+            "4":
+              type: integer
+            "5":
+              type: integer
+          description: Distribution of ratings by star count
         createdAt:
           type: string
           format: date-time
@@ -656,6 +680,14 @@ components:
         unitPrice:
           type: number
           format: float
+        imageUrl:
+          type: string
+          format: uri
+          description: URL to the product image
+        featuredImageUrl:
+          type: string
+          format: uri
+          description: URL to the featured product image
         addedAt:
           type: string
           format: date-time
