@@ -2,6 +2,7 @@ import express from 'express';
 import { authenticateToken, requireRole } from '../utils/authMiddleware.js';
 import {
   getAllCategories,
+  getAllCategoriesWithDeleted, // New endpoint
   getCategoryDetails,
   getSubcategoryDetails,
   getSubSubcategories,
@@ -11,6 +12,8 @@ import {
   createSubSubCategory,
   updateCategory,
   deleteCategory,
+  forceDeleteCategory, // New endpoint
+  restoreCategory, // New endpoint
   getCategoryImage,
 } from '../controllers/categoryController.js';
 import { categorySchema } from '../validations/index.js';
@@ -62,5 +65,25 @@ router.patch(
   updateCategory,
 );
 router.delete('/admin/categories/:id', authenticateToken, requireRole(ROLES.ADMIN), deleteCategory);
+
+// New admin routes for soft delete management
+router.delete(
+  '/admin/categories/:id/force',
+  authenticateToken,
+  requireRole(ROLES.ADMIN),
+  forceDeleteCategory,
+);
+router.patch(
+  '/admin/categories/:id/restore',
+  authenticateToken,
+  requireRole(ROLES.ADMIN),
+  restoreCategory,
+);
+router.get(
+  '/admin/categories/with-deleted',
+  authenticateToken,
+  requireRole(ROLES.ADMIN),
+  getAllCategoriesWithDeleted,
+);
 
 export default router;

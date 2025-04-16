@@ -245,6 +245,45 @@ components:
       required:
         - name
         - slug
+    Category:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        slug:
+          type: string
+        description:
+          type: string
+          nullable: true
+        imageUrl:
+          type: string
+          format: uri
+          nullable: true
+        isActive:
+          type: boolean
+        displayOrder:
+          type: integer
+        parentId:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        deletedAt:
+          type: string
+          format: date-time
+          nullable: true
+        subcategories:
+          type: array
+          items:
+            $ref: '#/components/schemas/Category'
     ProductVariant:
       type: object
       properties:
@@ -1866,30 +1905,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'             
-  /admin/categories/{id}:
-    patch:
-      summary: Update a category
+  /admin/categories/with-deleted:
+    get:
+      summary: Get all categories including soft-deleted ones (Admin only)
       tags:
         - Admin
         - Categories
       security:
         - bearerAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/CategoryUpdateSchema'
       responses:
         '200':
-          description: Category updated
+          description: Categories retrieved (including soft-deleted)
           content:
             application/json:
               schema:
@@ -1898,27 +1924,19 @@ paths:
                   - type: object
                     properties:
                       data:
-                        $ref: '#/components/schemas/Category'
-        '400':
-          description: Validation error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Category'
         '403':
           description: Forbidden - Admin access required
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-        '404':
-          description: Category not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
+  /admin/categories/{id}/force:
     delete:
-      summary: Delete a category
+      summary: Permanently delete a category (Admin only)
+      description: Force deletes a category including soft-deleted ones. This action cannot be undone.
       tags:
         - Admin
         - Categories
@@ -1933,11 +1951,17 @@ paths:
             format: uuid
       responses:
         '204':
-          description: Category deleted
+          description: Category permanently deleted
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiResponse'
+        '400':
+          description: Bad request - Category contains products or subcategories
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '403':
           description: Forbidden - Admin access required
           content:
@@ -1946,6 +1970,98 @@ paths:
                 $ref: '#/components/schemas/Error'
         '404':
           description: Category not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /admin/categories/{id}/restore:
+    patch:
+      summary: Restore a soft-deleted category (Admin only)
+      tags:
+        - Admin
+        - Categories
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Category restored successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Category'
+        '400':
+          description: Bad request - Category is not deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden - Admin access required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Category not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /admin/categories/{id}:
+    delete:
+      summary: Soft delete a category
+      description: Marks a category as deleted but keeps it in the database. Use force delete to permanently remove.
+      tags:
+        - Admin
+        - Categories
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Category soft deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '400':
+          description: Bad request - Category contains products or subcategories
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden - Admin access required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Category not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict - Category is already deleted
           content:
             application/json:
               schema:
