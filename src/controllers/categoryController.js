@@ -444,26 +444,90 @@ export const updateCategory = async (req, res, next) => {
     next(error);
   }
 };
+// export const deleteCategory = async (req, res, next) => {
+//   try {
+//     const category = await Category.findByPk(req.params.id);
+//     if (!category) {
+//       return ApiResponse.error(res, ERROR_MESSAGES.CATEGORY_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
+//     }
+
+//     // Check if category has products or subcategories
+//     const hasProducts = (await ProductCategory.count({ where: { categoryId: category.id } })) > 0;
+//     const hasSubcategories = (await Category.count({ where: { parentId: category.id } })) > 0;
+//     if (hasProducts || hasSubcategories) {
+//       return ApiResponse.error(
+//         res,
+//         ERROR_MESSAGES.CATEGORY_CONTAINS_PRODUCTS,
+//         HTTP_STATUS_CODES.CONFLICT,
+//       );
+//     }
+
+//     await category.destroy();
+//     return ApiResponse.success(res, 'Category deleted', null, HTTP_STATUS_CODES.NO_CONTENT);
+//   } catch (error) {
+//     next(error);
+//   }
+// };
+
 export const deleteCategory = async (req, res, next) => {
   try {
-    const category = await Category.findByPk(req.params.id);
+    const { id } = req.params;
+
+    // Find category including soft-deleted ones
+    const category = await Category.findOne({
+      where: { id },
+      paranoid: false, // Include soft-deleted records
+    });
+
     if (!category) {
-      return ApiResponse.error(res, ERROR_MESSAGES.CATEGORY_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
+      return ApiResponse.error(
+        res,
+        ERROR_MESSAGES.CATEGORY_NOT_FOUND,
+        HTTP_STATUS_CODES.NOT_FOUND,
+        { id }, // Include the ID in the response for debugging
+      );
     }
 
-    // Check if category has products or subcategories
-    const hasProducts = (await ProductCategory.count({ where: { categoryId: category.id } })) > 0;
-    const hasSubcategories = (await Category.count({ where: { parentId: category.id } })) > 0;
+    // Check if category is already soft-deleted
+    if (category.deletedAt !== null) {
+      return ApiResponse.error(res, 'Category is already deleted', HTTP_STATUS_CODES.GONE, {
+        deletedAt: category.deletedAt,
+      });
+    }
+
+    // Check for associated products (including soft-deleted associations)
+    const hasProducts =
+      (await ProductCategory.count({
+        where: { categoryId: id },
+        paranoid: false,
+      })) > 0;
+
+    // Check for subcategories (including soft-deleted ones)
+    const hasSubcategories =
+      (await Category.count({
+        where: { parentId: id },
+        paranoid: false,
+      })) > 0;
+
     if (hasProducts || hasSubcategories) {
       return ApiResponse.error(
         res,
         ERROR_MESSAGES.CATEGORY_CONTAINS_PRODUCTS,
         HTTP_STATUS_CODES.CONFLICT,
+        {
+          hasProducts,
+          hasSubcategories,
+        },
       );
     }
 
     await category.destroy();
-    return ApiResponse.success(res, 'Category deleted', null, HTTP_STATUS_CODES.NO_CONTENT);
+    return ApiResponse.success(
+      res,
+      'Category deleted successfully',
+      null,
+      HTTP_STATUS_CODES.NO_CONTENT,
+    );
   } catch (error) {
     next(error);
   }
