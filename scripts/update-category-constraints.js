@@ -2,118 +2,65 @@
 import sequelize from '../src/config/database.js';
 
 async function updateCategoryConstraints() {
-  // Create a separate connection with a higher statement timeout
-  const connection = await sequelize.connectionManager.getConnection({
-    type: 'write',
-    // Set a higher statement timeout (5 minutes instead of the default)
-    useMaster: true,
-  });
+  let connection = null;
 
   try {
-    console.log('Starting category constraint update with higher timeout...');
+    console.log('Starting simplified constraint update process...');
 
-    // Set a higher statement timeout for this connection (5 minutes)
-    await connection.query('SET statement_timeout = 300000'); // 5 minutes in milliseconds
+    // Get a connection
+    connection = await sequelize.getConnection();
 
-    // First check if the constraint already exists to avoid errors
+    // Set a higher statement timeout (5 minutes)
+    console.log('Setting higher statement timeout...');
+    await connection.query('SET statement_timeout = 300000');
+
+    // Check if the composite index already exists
     console.log('Checking if composite index already exists...');
-    const [indexExists] = await connection.query(`
-      SELECT 1 
+    const [indexResults] = await connection.query(`
+      SELECT indexname 
       FROM pg_indexes 
       WHERE indexname = 'category_parent_slug_index'
     `);
 
-    if (indexExists && indexExists.length > 0) {
-      console.log('Composite index already exists, dropping it first...');
-      await connection.query(`DROP INDEX IF EXISTS "category_parent_slug_index";`);
-    }
-
-    console.log('Creating new composite index without dropping the constraint first...');
-
-    // Instead of dropping the constraint first, create the new index in a way that
-    // doesn't conflict with existing data
-    await connection.query(`
-      CREATE UNIQUE INDEX CONCURRENTLY "category_parent_slug_index_temp" 
-      ON "Categories" ("parentId", "slug")
-      WHERE "deletedAt" IS NULL;
-    `);
-
-    console.log('Temporary index created successfully, now dropping original constraint...');
-
-    // Find the name of the existing unique constraint on the slug column
-    const [constraints] = await connection.query(`
-      SELECT tc.constraint_name
-      FROM information_schema.table_constraints AS tc 
-      JOIN information_schema.constraint_column_usage AS ccu
-        ON ccu.constraint_name = tc.constraint_name
-      WHERE tc.constraint_type = 'UNIQUE' 
-        AND tc.table_name = 'Categories'
-        AND ccu.column_name = 'slug';
-    `);
-
-    if (constraints && constraints.length > 0) {
-      // Perform operations in smaller batches to avoid timeouts
-      console.log('Found constraint to drop, disabling it instead of dropping...');
-
-      // Instead of dropping the constraint, disable it (PostgreSQL 12+)
-      // This is much faster than dropping the constraint
-      try {
-        const constraintName = constraints[0].constraint_name;
-        await connection.query(`
-          ALTER TABLE "Categories" 
-          ALTER CONSTRAINT "${constraintName}" NOT VALID;
-        `);
-        console.log(`Constraint ${constraintName} disabled`);
-      } catch (error) {
-        // If the above fails, try a different approach
-        console.log('Disabling constraint failed, will try dropping with timeout extended...');
-        console.log(error);
-
-        // Last resort - try to drop with extended timeout
-        try {
-          // Set an even higher timeout for this specific operation
-          await connection.query('SET statement_timeout = 600000'); // 10 minutes
-
-          const constraintName = constraints[0].constraint_name;
-          await connection.query(`
-            ALTER TABLE "Categories" 
-            DROP CONSTRAINT "${constraintName}";
-          `);
-          console.log(`Constraint ${constraintName} dropped`);
-        } catch (error) {
-          console.log('Dropping constraint still failed. Will proceed with model changes only.');
-          console.log(error);
-        }
-      }
+    const indexExists = indexResults && indexResults.length > 0;
+    if (indexExists) {
+      console.log('Composite index already exists, will skip creation');
     } else {
-      console.log('No unique constraints found on slug column');
+      console.log('Creating new composite index CONCURRENTLY (this may take some time)...');
+      try {
+        // Creating index concurrently must be outside a transaction
+        await connection.query(`
+          CREATE UNIQUE INDEX CONCURRENTLY "category_parent_slug_index" 
+          ON "Categories" ("parentId", "slug")
+          WHERE "deletedAt" IS NULL
+        `);
+        console.log('Composite index created successfully');
+      } catch (error) {
+        console.error('Error creating index:', error);
+        throw error;
+      }
     }
 
-    // Rename the temporary index to the final name
-    console.log('Renaming temporary index to final name...');
-    try {
-      await connection.query(`
-        ALTER INDEX "category_parent_slug_index_temp"
-        RENAME TO "category_parent_slug_index";
-      `);
-      console.log('Index renamed successfully');
-    } catch (error) {
-      console.log('Error renaming index, but temporary index should still work:', error);
-    }
-
-    console.log('Process completed with best-effort modifications');
+    console.log('Process completed successfully');
     return true;
   } catch (error) {
     console.error('Error occurred:', error);
     throw error;
   } finally {
-    // Always release the connection back to the pool
-    sequelize.connectionManager.releaseConnection(connection);
+    if (connection) {
+      try {
+        // Release the connection back to the pool
+        await connection.release();
+        console.log('Connection released');
+      } catch (releaseError) {
+        console.error('Error releasing connection:', releaseError);
+      }
+    }
   }
 }
 
 // Run the function
-console.log('Starting modified category constraint update script...');
+console.log('Starting simplified constraint update script...');
 updateCategoryConstraints()
   .then(() => {
     console.log('Script completed!');
