@@ -444,55 +444,80 @@ export const updateCategory = async (req, res, next) => {
     next(error);
   }
 };
-// export const deleteCategory = async (req, res, next) => {
-//   try {
-//     const category = await Category.findByPk(req.params.id);
-//     if (!category) {
-//       return ApiResponse.error(res, ERROR_MESSAGES.CATEGORY_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
-//     }
 
-//     // Check if category has products or subcategories
-//     const hasProducts = (await ProductCategory.count({ where: { categoryId: category.id } })) > 0;
-//     const hasSubcategories = (await Category.count({ where: { parentId: category.id } })) > 0;
-//     if (hasProducts || hasSubcategories) {
-//       return ApiResponse.error(
-//         res,
-//         ERROR_MESSAGES.CATEGORY_CONTAINS_PRODUCTS,
-//         HTTP_STATUS_CODES.CONFLICT,
-//       );
-//     }
+/**
+ * @desc    Get all categories including soft-deleted ones (Admin only)
+ * @route   GET /api/admin/categories/with-deleted
+ * @access  Private/Admin
+ */
+export const getAllCategoriesWithDeleted = async (req, res, next) => {
+  try {
+    // Get main categories (where parentId is null) including soft-deleted
+    const mainCategories = await Category.findAll({
+      where: {
+        parentId: null,
+      },
+      order: [['displayOrder', 'ASC']],
+      paranoid: false, // This includes soft-deleted records
+    });
 
-//     await category.destroy();
-//     return ApiResponse.success(res, 'Category deleted', null, HTTP_STATUS_CODES.NO_CONTENT);
-//   } catch (error) {
-//     next(error);
-//   }
-// };
+    // For each main category, fetch its complete hierarchy including soft-deleted
+    const categoriesWithHierarchy = await Promise.all(
+      mainCategories.map(async (mainCategory) => {
+        const categoryWithSubcategories = await Category.findByPk(mainCategory.id, {
+          include: [
+            {
+              model: Category,
+              as: 'subcategories',
+              paranoid: false, // Include soft-deleted subcategories
+              include: [
+                {
+                  model: Category,
+                  as: 'subcategories',
+                  paranoid: false, // Include soft-deleted sub-subcategories
+                },
+              ],
+            },
+          ],
+          paranoid: false, // Include soft-deleted main categories
+        });
 
-export const deleteCategory = async (req, res, next) => {
+        return categoryWithSubcategories;
+      }),
+    );
+
+    // Transform categories to include image URLs
+    const transformedCategories = categoriesWithHierarchy.map((category) =>
+      transformCategoryData(category, req),
+    );
+
+    return ApiResponse.success(
+      res,
+      'Categories retrieved (including deleted)',
+      transformedCategories,
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * @desc    Permanently delete a category (Admin only)
+ * @route   DELETE /api/admin/categories/:id/force
+ * @access  Private/Admin
+ */
+export const forceDeleteCategory = async (req, res, next) => {
   try {
     const { id } = req.params;
 
     // Find category including soft-deleted ones
     const category = await Category.findOne({
       where: { id },
-      paranoid: false, // Include soft-deleted records
+      paranoid: false,
     });
 
     if (!category) {
-      return ApiResponse.error(
-        res,
-        ERROR_MESSAGES.CATEGORY_NOT_FOUND,
-        HTTP_STATUS_CODES.NOT_FOUND,
-        { id }, // Include the ID in the response for debugging
-      );
-    }
-
-    // Check if category is already soft-deleted
-    if (category.deletedAt !== null) {
-      return ApiResponse.error(res, 'Category is already deleted', HTTP_STATUS_CODES.GONE, {
-        deletedAt: category.deletedAt,
-      });
+      return ApiResponse.error(res, ERROR_MESSAGES.CATEGORY_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
     }
 
     // Check for associated products (including soft-deleted associations)
@@ -521,31 +546,6 @@ export const deleteCategory = async (req, res, next) => {
       );
     }
 
-    await category.destroy();
-    return ApiResponse.success(
-      res,
-      'Category deleted successfully',
-      null,
-      HTTP_STATUS_CODES.NO_CONTENT,
-    );
-  } catch (error) {
-    next(error);
-  }
-};
-
-export const forceDeleteCategory = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-
-    const category = await Category.findOne({
-      where: { id },
-      paranoid: false,
-    });
-
-    if (!category) {
-      return ApiResponse.error(res, ERROR_MESSAGES.CATEGORY_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
-    }
-
     await category.destroy({ force: true }); // Permanent deletion
     return ApiResponse.success(
       res,
@@ -558,6 +558,11 @@ export const forceDeleteCategory = async (req, res, next) => {
   }
 };
 
+/**
+ * @desc    Restore a soft-deleted category (Admin only)
+ * @route   PATCH /api/admin/categories/:id/restore
+ * @access  Private/Admin
+ */
 export const restoreCategory = async (req, res, next) => {
   try {
     const { id } = req.params;
@@ -575,11 +580,75 @@ export const restoreCategory = async (req, res, next) => {
       return ApiResponse.error(res, 'Category is not deleted', HTTP_STATUS_CODES.BAD_REQUEST);
     }
 
+    // Check if parent category exists and is not deleted
+    if (category.parentId) {
+      const parent = await Category.findByPk(category.parentId);
+      if (!parent || parent.deletedAt !== null) {
+        return ApiResponse.error(
+          res,
+          'Parent category is deleted or does not exist',
+          HTTP_STATUS_CODES.CONFLICT,
+        );
+      }
+    }
+
     await category.restore();
+
+    // Transform response to include image URL
+    const transformedCategory = transformCategoryData(category, req);
+
+    return ApiResponse.success(res, 'Category restored successfully', transformedCategory);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Update your existing deleteCategory to be more specific about soft deletion
+export const deleteCategory = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    // Find category (only non-deleted ones)
+    const category = await Category.findByPk(id);
+
+    if (!category) {
+      return ApiResponse.error(
+        res,
+        ERROR_MESSAGES.CATEGORY_NOT_FOUND,
+        HTTP_STATUS_CODES.NOT_FOUND,
+        { id },
+      );
+    }
+
+    // Check if category is already soft-deleted
+    if (category.deletedAt !== null) {
+      return ApiResponse.error(res, 'Category is already deleted', HTTP_STATUS_CODES.CONFLICT, {
+        deletedAt: category.deletedAt,
+      });
+    }
+
+    // Check if category has products or subcategories
+    const hasProducts = (await ProductCategory.count({ where: { categoryId: id } })) > 0;
+    const hasSubcategories = (await Category.count({ where: { parentId: id } })) > 0;
+
+    if (hasProducts || hasSubcategories) {
+      return ApiResponse.error(
+        res,
+        ERROR_MESSAGES.CATEGORY_CONTAINS_PRODUCTS,
+        HTTP_STATUS_CODES.CONFLICT,
+        {
+          hasProducts,
+          hasSubcategories,
+        },
+      );
+    }
+
+    await category.destroy(); // Soft delete
     return ApiResponse.success(
       res,
-      'Category restored successfully',
-      transformCategoryData(category, req),
+      'Category soft deleted successfully',
+      null,
+      HTTP_STATUS_CODES.NO_CONTENT,
     );
   } catch (error) {
     next(error);
