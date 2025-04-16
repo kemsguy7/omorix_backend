@@ -532,3 +532,56 @@ export const deleteCategory = async (req, res, next) => {
     next(error);
   }
 };
+
+export const forceDeleteCategory = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    const category = await Category.findOne({
+      where: { id },
+      paranoid: false,
+    });
+
+    if (!category) {
+      return ApiResponse.error(res, ERROR_MESSAGES.CATEGORY_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
+    }
+
+    await category.destroy({ force: true }); // Permanent deletion
+    return ApiResponse.success(
+      res,
+      'Category permanently deleted',
+      null,
+      HTTP_STATUS_CODES.NO_CONTENT,
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const restoreCategory = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    const category = await Category.findOne({
+      where: { id },
+      paranoid: false,
+    });
+
+    if (!category) {
+      return ApiResponse.error(res, ERROR_MESSAGES.CATEGORY_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
+    }
+
+    if (category.deletedAt === null) {
+      return ApiResponse.error(res, 'Category is not deleted', HTTP_STATUS_CODES.BAD_REQUEST);
+    }
+
+    await category.restore();
+    return ApiResponse.success(
+      res,
+      'Category restored successfully',
+      transformCategoryData(category, req),
+    );
+  } catch (error) {
+    next(error);
+  }
+};
