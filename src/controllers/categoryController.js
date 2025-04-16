@@ -1,6 +1,7 @@
 import { Category, ProductCategory, Product } from '../models/index.js';
 import ApiResponse from '../utils/ApiResponse.js';
 import { HTTP_STATUS_CODES, ERROR_MESSAGES } from '../constants/constant.js';
+import { Op } from 'sequelize';
 import slugify from 'slugify';
 
 // Helper function to transform category data for API responses
@@ -241,219 +242,6 @@ export const getCategoryImage = async (req, res, next) => {
   }
 };
 
-// export const createMainCategory = async (req, res, next) => {
-//   try {
-//     const { name, description, image, isActive, displayOrder } = req.body;
-//     const slug = slugify(name, { lower: true, strict: true });
-//     const categoryImage = req.file ? req.file.buffer.toString('base64') : image;
-
-//     const category = await Category.create({
-//       name,
-//       slug,
-//       description,
-//       image: categoryImage,
-//       isActive: isActive !== undefined ? isActive : true,
-//       displayOrder: displayOrder || 0,
-//     });
-
-//     // Transform response to include image URL
-//     const transformedCategory = transformCategoryData(category, req);
-
-//     return ApiResponse.success(
-//       res,
-//       'Main category created',
-//       transformedCategory,
-//       HTTP_STATUS_CODES.CREATED,
-//     );
-//   } catch (error) {
-//     next(error);
-//   }
-// };
-
-// export const createSubCategory = async (req, res, next) => {
-//   try {
-//     const parent = await Category.findByPk(req.params.categoryId);
-//     if (!parent) {
-//       return ApiResponse.error(
-//         res,
-//         ERROR_MESSAGES.PARENT_CATEGORY_NOT_FOUND,
-//         HTTP_STATUS_CODES.NOT_FOUND,
-//       );
-//     }
-
-//     // Ensure that we're creating a subcategory under a main category
-//     if (parent.parentId !== null) {
-//       return ApiResponse.error(
-//         res,
-//         'Cannot create subcategory under another subcategory. Use createSubSubCategory instead.',
-//         HTTP_STATUS_CODES.BAD_REQUEST,
-//       );
-//     }
-
-//     const { name, description, image, isActive, displayOrder } = req.body;
-//     const slug = slugify(name, { lower: true, strict: true });
-//     const categoryImage = req.file ? req.file.buffer.toString('base64') : image;
-
-//     const category = await Category.create({
-//       name,
-//       slug,
-//       description,
-//       image: categoryImage,
-//       isActive: isActive !== undefined ? isActive : true,
-//       displayOrder: displayOrder || 0,
-//       parentId: parent.id,
-//     });
-
-//     // Transform response to include image URL
-//     const transformedCategory = transformCategoryData(category, req);
-
-//     return ApiResponse.success(
-//       res,
-//       'Sub-category created',
-//       transformedCategory,
-//       HTTP_STATUS_CODES.CREATED,
-//     );
-//   } catch (error) {
-//     next(error);
-//   }
-// };
-
-// export const createSubSubCategory = async (req, res, next) => {
-//   try {
-//     const parent = await Category.findByPk(req.params.subCategoryId);
-//     if (!parent) {
-//       return ApiResponse.error(
-//         res,
-//         ERROR_MESSAGES.PARENT_CATEGORY_NOT_FOUND,
-//         HTTP_STATUS_CODES.NOT_FOUND,
-//       );
-//     }
-
-//     // Ensure we're creating a subsubcategory under a subcategory (not a main category)
-//     if (parent.parentId === null) {
-//       return ApiResponse.error(
-//         res,
-//         'Cannot create a sub-subcategory directly under a main category.',
-//         HTTP_STATUS_CODES.BAD_REQUEST,
-//       );
-//     }
-
-//     const { name, description, image, isActive, displayOrder } = req.body;
-//     const slug = slugify(name, { lower: true, strict: true });
-//     const categoryImage = req.file ? req.file.buffer.toString('base64') : image;
-
-//     const category = await Category.create({
-//       name,
-//       slug,
-//       description,
-//       image: categoryImage,
-//       isActive: isActive !== undefined ? isActive : true,
-//       displayOrder: displayOrder || 0,
-//       parentId: parent.id,
-//     });
-
-//     // Transform response to include image URL
-//     const transformedCategory = transformCategoryData(category, req);
-
-//     return ApiResponse.success(
-//       res,
-//       'Sub-sub-category created',
-//       transformedCategory,
-//       HTTP_STATUS_CODES.CREATED,
-//     );
-//   } catch (error) {
-//     next(error);
-//   }
-// };
-
-// export const updateCategory = async (req, res, next) => {
-//   try {
-//     const category = await Category.findByPk(req.params.id);
-//     if (!category) {
-//       return ApiResponse.error(res, ERROR_MESSAGES.CATEGORY_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
-//     }
-
-//     const { name, description, image, isActive, displayOrder, parentId } = req.body;
-//     const slug = name ? slugify(name, { lower: true, strict: true }) : category.slug;
-//     let categoryImage;
-//     if (req.file) {
-//       categoryImage = req.file.buffer.toString('base64');
-//     } else if (image === null) {
-//       categoryImage = null;
-//     } else {
-//       categoryImage = image || category.image;
-//     }
-
-//     await category.update({
-//       name,
-//       slug,
-//       description,
-//       image: categoryImage,
-//       isActive: isActive !== undefined ? isActive : category.isActive,
-//       displayOrder: displayOrder || category.displayOrder,
-//       parentId,
-//     });
-
-//     // Transform response to include image URL
-//     const transformedCategory = transformCategoryData(category, req);
-
-//     return ApiResponse.success(res, 'Category updated', transformedCategory);
-//   } catch (error) {
-//     next(error);
-//   }
-// };
-
-// Updated category controller functions
-
-// export const createSubCategory = async (req, res, next) => {
-//   try {
-//     const parent = await Category.findByPk(req.params.categoryId);
-//     if (!parent) {
-//       return ApiResponse.error(
-//         res,
-//         ERROR_MESSAGES.PARENT_CATEGORY_NOT_FOUND,
-//         HTTP_STATUS_CODES.NOT_FOUND,
-//       );
-//     }
-
-//     // Ensure that we're creating a subcategory under a main category
-//     if (parent.parentId !== null) {
-//       return ApiResponse.error(
-//         res,
-//         'Cannot create subcategory under another subcategory. Use createSubSubCategory instead.',
-//         HTTP_STATUS_CODES.BAD_REQUEST,
-//       );
-//     }
-
-//     const { name, description, image, isActive, displayOrder } = req.body;
-//     // We'll let the model hooks handle the slug creation
-//     const categoryImage = req.file ? req.file.buffer.toString('base64') : image;
-
-//     const category = await Category.create({
-//       name,
-//       description,
-//       image: categoryImage,
-//       isActive: isActive !== undefined ? isActive : true,
-//       displayOrder: displayOrder || 0,
-//       parentId: parent.id,
-//     });
-
-//     // Transform response to include image URL
-//     const transformedCategory = transformCategoryData(category, req);
-
-//     return ApiResponse.success(
-//       res,
-//       'Sub-category created',
-//       transformedCategory,
-//       HTTP_STATUS_CODES.CREATED,
-//     );
-//   } catch (error) {
-//     next(error);
-//   }
-// };
-
-//THIRD TO HADNLE 409 ERROR
-
 export const createSubCategory = async (req, res, next) => {
   try {
     const parent = await Category.findByPk(req.params.categoryId);
@@ -538,8 +326,23 @@ export const createSubSubCategory = async (req, res, next) => {
     }
 
     const { name, description, image, isActive, displayOrder } = req.body;
-    // We'll let the model hooks handle the slug creation
     const categoryImage = req.file ? req.file.buffer.toString('base64') : image;
+
+    // First check if a category with the same name exists under this parent
+    const existingCategory = await Category.findOne({
+      where: {
+        name,
+        parentId: parent.id,
+      },
+    });
+
+    if (existingCategory) {
+      return ApiResponse.error(
+        res,
+        'A sub-subcategory with this name already exists under this parent category',
+        HTTP_STATUS_CODES.CONFLICT,
+      );
+    }
 
     const category = await Category.create({
       name,
@@ -563,12 +366,26 @@ export const createSubSubCategory = async (req, res, next) => {
     next(error);
   }
 };
-
 export const createMainCategory = async (req, res, next) => {
   try {
     const { name, description, image, isActive, displayOrder } = req.body;
-    // We'll let the model hooks handle the slug creation
     const categoryImage = req.file ? req.file.buffer.toString('base64') : image;
+
+    // Check if a main category with the same name already exists
+    const existingCategory = await Category.findOne({
+      where: {
+        name,
+        parentId: null, // Main categories have null parentId
+      },
+    });
+
+    if (existingCategory) {
+      return ApiResponse.error(
+        res,
+        'A main category with this name already exists',
+        HTTP_STATUS_CODES.CONFLICT,
+      );
+    }
 
     const category = await Category.create({
       name,
