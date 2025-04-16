@@ -88,6 +88,135 @@ export const addProductImages = async (req, res, next) => {
   }
 };
 
+// export const createProduct = async (req, res, next) => {
+//   const t = await sequelize.transaction();
+//   try {
+//     const {
+//       name,
+//       description,
+//       price,
+//       discountPercentage,
+//       stockQuantity,
+//       sku,
+//       isActive,
+//       categoryIds = [],
+//       variants = [],
+//     } = req.body;
+
+//     const slug = slugify(name, { lower: true, strict: true });
+//     let normalizedStatus = PRODUCT_STATUS.ACTIVE;
+
+//     if (isActive) {
+//       const validStatuses = Object.values(PRODUCT_STATUS);
+//       const normalizedInput = isActive.toLowerCase();
+//       if (validStatuses.includes(isActive)) {
+//         normalizedStatus = isActive;
+//       } else {
+//         const matchedStatus = validStatuses.find((s) => s.toLowerCase() === normalizedInput);
+//         if (matchedStatus) normalizedStatus = matchedStatus;
+//       }
+//     }
+
+//     const product = await Product.create(
+//       {
+//         name,
+//         slug,
+//         description,
+//         price,
+//         discountPercentage,
+//         stockQuantity: stockQuantity || 0, // Centralized stock
+//         sku,
+//         isActive: normalizedStatus,
+//         featuredImage:
+//           req.files && req.files.length > 0 ? req.files[0].buffer.toString('base64') : null,
+//       },
+//       { transaction: t },
+//     );
+
+//     if (req.files && req.files.length > 0) {
+//       const MAX_FILE_SIZE = 5 * 1024 * 1024;
+//       const imageData = req.files.map((file, index) => {
+//         if (file.size > MAX_FILE_SIZE)
+//           throw new Error(`File ${file.originalname} exceeds maximum size of 5MB`);
+//         return {
+//           id: uuidv4(),
+//           productId: product.id,
+//           imageData: file.buffer.toString('base64'),
+//           mimeType: file.mimetype,
+//           displayOrder: index,
+//           isDefault: index === 0,
+//         };
+//       });
+//       await ProductImage.bulkCreate(imageData, { transaction: t, validate: true });
+//     }
+
+//     if (categoryIds.length > 0) {
+//       const productCategories = categoryIds.map((categoryId) => ({
+//         productId: product.id,
+//         categoryId,
+//         isPrimary: categoryId === categoryIds[0],
+//       }));
+//       await ProductCategory.bulkCreate(productCategories, { transaction: t });
+//     }
+
+//     // Apply product stock quantity to variants if variants exist
+//     if (variants.length > 0) {
+//       const variantData = variants.map((variant, index) => ({
+//         id: uuidv4(),
+//         productId: product.id,
+//         size: variant.size || 'N/A',
+//         color: variant.color || 'N/A',
+//         material: variant.material || 'N/A',
+//         price: variant.price || price,
+//         // No stockQuantity here, managed at Product level
+//         sku: `${slug}-${index + 1}`,
+//         createdAt: new Date(),
+//         updatedAt: new Date(),
+//       }));
+//       await ProductVariant.bulkCreate(variantData, { transaction: t });
+//     }
+//     // If no variants were provided, create a default variant with the product's stock
+//     else if (stockQuantity) {
+//       const defaultVariant = {
+//         id: uuidv4(),
+//         productId: product.id,
+//         size: 'N/A',
+//         color: 'N/A',
+//         material: 'N/A',
+//         price: price,
+//         stockQuantity: stockQuantity,
+//         sku: `${slug}-default`,
+//         createdAt: new Date(),
+//         updatedAt: new Date(),
+//       };
+//       await ProductVariant.create(defaultVariant, { transaction: t });
+//     }
+
+//     await t.commit();
+
+//     const result = await Product.findByPk(product.id, {
+//       include: [
+//         { model: Category, as: 'categories', through: { attributes: [] } },
+//         { model: ProductVariant, as: 'variants' },
+//         {
+//           model: ProductImage,
+//           as: 'images',
+//           attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
+//         },
+//       ],
+//     });
+
+//     const baseUrl = `${req.protocol}://${req.get('host')}`;
+//     const transformedResult = transformProductData(result, baseUrl);
+
+//     return ApiResponse.success(res, 'Product created successfully', transformedResult, 201);
+//   } catch (error) {
+//     await t.rollback();
+//     next(error);
+//   }
+// };
+
+//CREATE PRODCUT 4TH
 export const createProduct = async (req, res, next) => {
   const t = await sequelize.transaction();
   try {
@@ -103,12 +232,37 @@ export const createProduct = async (req, res, next) => {
       variants = [],
     } = req.body;
 
+    // Input validation
+    if (!name || !price || !sku) {
+      await t.rollback();
+      return ApiResponse.error(
+        res,
+        'Name, price, and SKU are required fields',
+        HTTP_STATUS_CODES.BAD_REQUEST,
+      );
+    }
+
+    // Check if SKU already exists
+    const existingSku = await Product.findOne({
+      where: { sku },
+      transaction: t,
+    });
+
+    if (existingSku) {
+      await t.rollback();
+      return ApiResponse.error(
+        res,
+        'A product with this SKU already exists',
+        HTTP_STATUS_CODES.CONFLICT,
+      );
+    }
+
     const slug = slugify(name, { lower: true, strict: true });
     let normalizedStatus = PRODUCT_STATUS.ACTIVE;
 
     if (isActive) {
       const validStatuses = Object.values(PRODUCT_STATUS);
-      const normalizedInput = isActive.toLowerCase();
+      const normalizedInput = isActive.toLowerCase ? isActive.toLowerCase() : isActive;
       if (validStatuses.includes(isActive)) {
         normalizedStatus = isActive;
       } else {
@@ -117,14 +271,15 @@ export const createProduct = async (req, res, next) => {
       }
     }
 
+    // Create the main product record
     const product = await Product.create(
       {
         name,
         slug,
         description,
-        price,
-        discountPercentage,
-        stockQuantity: stockQuantity || 0, // Centralized stock
+        price: parseFloat(price),
+        discountPercentage: discountPercentage ? parseInt(discountPercentage) : null,
+        stockQuantity: stockQuantity ? parseInt(stockQuantity) : 0,
         sku,
         isActive: normalizedStatus,
         featuredImage:
@@ -133,11 +288,13 @@ export const createProduct = async (req, res, next) => {
       { transaction: t },
     );
 
+    // Process product images
     if (req.files && req.files.length > 0) {
       const MAX_FILE_SIZE = 5 * 1024 * 1024;
       const imageData = req.files.map((file, index) => {
-        if (file.size > MAX_FILE_SIZE)
+        if (file.size > MAX_FILE_SIZE) {
           throw new Error(`File ${file.originalname} exceeds maximum size of 5MB`);
+        }
         return {
           id: uuidv4(),
           productId: product.id,
@@ -147,19 +304,44 @@ export const createProduct = async (req, res, next) => {
           isDefault: index === 0,
         };
       });
-      await ProductImage.bulkCreate(imageData, { transaction: t, validate: true });
+
+      await ProductImage.bulkCreate(imageData, {
+        transaction: t,
+        validate: true,
+      });
     }
 
+    // Handle category associations if provided
     if (categoryIds.length > 0) {
+      // First verify categories exist
+      const existingCategories = await Category.findAll({
+        where: { id: { [Op.in]: categoryIds } },
+        transaction: t,
+      });
+
+      if (existingCategories.length !== categoryIds.length) {
+        await t.rollback();
+        return ApiResponse.error(
+          res,
+          'One or more specified categories do not exist',
+          HTTP_STATUS_CODES.BAD_REQUEST,
+        );
+      }
+
+      // Now create the associations
       const productCategories = categoryIds.map((categoryId) => ({
         productId: product.id,
         categoryId,
         isPrimary: categoryId === categoryIds[0],
       }));
-      await ProductCategory.bulkCreate(productCategories, { transaction: t });
+
+      await ProductCategory.bulkCreate(productCategories, {
+        transaction: t,
+        validate: true,
+      });
     }
 
-    // Apply product stock quantity to variants if variants exist
+    // Create variants if provided
     if (variants.length > 0) {
       const variantData = variants.map((variant, index) => ({
         id: uuidv4(),
@@ -167,15 +349,14 @@ export const createProduct = async (req, res, next) => {
         size: variant.size || 'N/A',
         color: variant.color || 'N/A',
         material: variant.material || 'N/A',
-        price: variant.price || price,
-        // No stockQuantity here, managed at Product level
+        price: variant.price || product.price,
+        // Removed stockQuantity from variants as it's managed at Product level
         sku: `${slug}-${index + 1}`,
-        createdAt: new Date(),
-        updatedAt: new Date(),
       }));
+
       await ProductVariant.bulkCreate(variantData, { transaction: t });
     }
-    // If no variants were provided, create a default variant with the product's stock
+    // If no variants were provided but we have stock, create a default variant
     else if (stockQuantity) {
       const defaultVariant = {
         id: uuidv4(),
@@ -183,17 +364,16 @@ export const createProduct = async (req, res, next) => {
         size: 'N/A',
         color: 'N/A',
         material: 'N/A',
-        price: price,
-        stockQuantity: stockQuantity,
+        price: parseFloat(price),
         sku: `${slug}-default`,
-        createdAt: new Date(),
-        updatedAt: new Date(),
       };
+
       await ProductVariant.create(defaultVariant, { transaction: t });
     }
 
     await t.commit();
 
+    // Fetch the newly created product with all associations
     const result = await Product.findByPk(product.id, {
       include: [
         { model: Category, as: 'categories', through: { attributes: [] } },
@@ -209,13 +389,27 @@ export const createProduct = async (req, res, next) => {
     const baseUrl = `${req.protocol}://${req.get('host')}`;
     const transformedResult = transformProductData(result, baseUrl);
 
+    // Add empty review statistics
+    transformedResult.reviews = await product.getReviewStatistics();
+
     return ApiResponse.success(res, 'Product created successfully', transformedResult, 201);
   } catch (error) {
     await t.rollback();
+    console.error('Error creating product:', error);
+
+    if (error.name === 'SequelizeUniqueConstraintError') {
+      return ApiResponse.error(
+        res,
+        'A duplicate record exists. Please check SKU, slug, or other unique fields.',
+        HTTP_STATUS_CODES.CONFLICT,
+      );
+    }
+
     next(error);
   }
 };
 
+//
 export const updateProduct = async (req, res, next) => {
   const t = await sequelize.transaction();
   try {
