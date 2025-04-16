@@ -295,15 +295,99 @@ export const updateProduct = async (req, res, next) => {
   }
 };
 
+// export const deleteProduct = async (req, res, next) => {
+//   try {
+//     const product = await Product.findByPk(req.params.id, { paranoid: false });
+//     if (!product) {
+//       return ApiResponse.error(res, ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
+//     }
+//     await product.destroy({ force: true });
+//     return ApiResponse.success(res, 'Product deleted', null, HTTP_STATUS_CODES.NO_CONTENT);
+//   } catch (error) {
+//     next(error);
+//   }
+// };
+
+// Update the deleteProduct function in productController.js
 export const deleteProduct = async (req, res, next) => {
+  const t = await sequelize.transaction();
   try {
     const product = await Product.findByPk(req.params.id, { paranoid: false });
     if (!product) {
       return ApiResponse.error(res, ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
     }
-    await product.destroy({ force: true });
+
+    // Check if product has any related OrderItems (can't delete if it does)
+    const orderItems = await OrderItem.count({
+      where: { productId: product.id },
+    });
+
+    if (orderItems > 0) {
+      return ApiResponse.error(
+        res,
+        'Cannot delete product because it is referenced by order items. Consider archiving instead.',
+        HTTP_STATUS_CODES.CONFLICT,
+      );
+    }
+
+    // Delete associated records first (to avoid foreign key constraints)
+    await ProductCategory.destroy({
+      where: { productId: product.id },
+      transaction: t,
+    });
+
+    await ProductVariant.destroy({
+      where: { productId: product.id },
+      transaction: t,
+    });
+
+    await ProductImage.destroy({
+      where: { productId: product.id },
+      transaction: t,
+    });
+
+    await Wishlist.destroy({
+      where: { productId: product.id },
+      transaction: t,
+    });
+
+    await CartItem.destroy({
+      where: { productId: product.id },
+      transaction: t,
+    });
+
+    // Finally delete the product itself
+    await product.destroy({ transaction: t });
+
+    await t.commit();
     return ApiResponse.success(res, 'Product deleted', null, HTTP_STATUS_CODES.NO_CONTENT);
   } catch (error) {
+    await t.rollback();
+    next(error);
+  }
+};
+
+// Alternative function if you want to "soft delete" instead
+export const softDeleteProduct = async (req, res, next) => {
+  const t = await sequelize.transaction();
+  try {
+    const product = await Product.findByPk(req.params.id);
+    if (!product) {
+      return ApiResponse.error(res, ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
+    }
+
+    // Update the product to be inactive instead of deleting
+    await product.update(
+      {
+        isActive: PRODUCT_STATUS.ARCHIEVED,
+      },
+      { transaction: t },
+    );
+
+    await t.commit();
+    return ApiResponse.success(res, 'Product archived successfully', product);
+  } catch (error) {
+    await t.rollback();
     next(error);
   }
 };
