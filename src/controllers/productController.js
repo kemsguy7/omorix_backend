@@ -4,6 +4,7 @@ import {
   Category,
   ProductVariant,
   ProductImage,
+  OrderItem,
 } from '../models/index.js';
 import ApiResponse from '../utils/ApiResponse.js';
 import { HTTP_STATUS_CODES, ERROR_MESSAGES, PRODUCT_STATUS } from '../constants/constant.js';
