@@ -78,8 +78,8 @@ Welcome to the Omorix API, a comprehensive backend solution for the Omorix e-com
 
 ## Usage
 
-- API base URL: `http://localhost:3000/api`
-- Interactive API docs: `http://localhost:3000/api-docs`
+- API base URL: `https://omorix-backend.onrender.com/api`
+- Interactive API docs: `https://omorix-backend.onrender.com/api-docs`
 - Authenticate users to get a token and use protected endpoints.
 
 ### Example Workflow
