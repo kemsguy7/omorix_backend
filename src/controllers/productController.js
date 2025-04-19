@@ -669,7 +669,7 @@ export const getProductImage = async (req, res, next) => {
 export const getAllProducts = async (req, res, next) => {
   try {
     const {
-      limit = 10,
+      limit,
       offset = 0,
       categoriesId,
       isActive = PRODUCT_STATUS.ACTIVE,
@@ -677,8 +677,10 @@ export const getAllProducts = async (req, res, next) => {
       maxPrice,
       sort = 'createdAt_desc',
     } = req.query;
+
     const where = {};
 
+    // Apply filters
     if (isActive) where.isActive = isActive;
     if (minPrice || maxPrice) {
       where.price = {};
@@ -686,10 +688,19 @@ export const getAllProducts = async (req, res, next) => {
       if (maxPrice) where.price[Op.lte] = parseFloat(maxPrice);
     }
 
+    // Determine sorting order
     let order = [['createdAt', 'DESC']];
     if (sort === 'price_asc') order = [['price', 'ASC']];
     if (sort === 'price_desc') order = [['price', 'DESC']];
 
+    // Set pagination options - default to high number for "all" if limit isn't specified
+    const parsedLimit = limit ? parseInt(limit) : 1000; // Higher default limit
+    const parsedOffset = parseInt(offset);
+
+    // Calculate total count separately - optimization
+    const total = await Product.count({ where });
+
+    // Get products with associations
     const products = await Product.findAll({
       where,
       include: [
@@ -700,19 +711,18 @@ export const getAllProducts = async (req, res, next) => {
           as: 'images',
           attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
           order: [['displayOrder', 'ASC']],
+          limit: 1, // Performance optimization: Only fetch the first image if that's all we need initially
         },
       ],
-      limit: parseInt(limit),
-      offset: parseInt(offset),
+      limit: parsedLimit,
+      offset: parsedOffset,
       order,
       paranoid: false,
     });
 
-    const total = await Product.count({ where });
-
     const baseUrl = `${req.protocol}://${req.get('host')}`;
 
-    // Get review stats for each product
+    // Transform products - use Promise.all for parallel processing
     const transformedProducts = await Promise.all(
       products.map(async (product) => {
         const transformedProduct = transformProductData(product, baseUrl);
@@ -724,41 +734,13 @@ export const getAllProducts = async (req, res, next) => {
 
     return ApiResponse.success(res, 'Products retrieved', {
       products: transformedProducts,
-      pagination: { limit, offset, total },
+      pagination: { limit: parsedLimit, offset: parsedOffset, total },
     });
   } catch (error) {
+    console.error('Error fetching products:', error);
     next(error);
   }
 };
-
-// export const getProductById = async (req, res, next) => {
-//   try {
-//     const product = await Product.findByPk(req.params.id, {
-//       include: [
-//         { model: Category, as: 'categories', through: { attributes: [] } },
-//         { model: ProductVariant, as: 'variants' },
-//         {
-//           model: ProductImage,
-//           as: 'images',
-//           attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
-//           order: [['displayOrder', 'ASC']],
-//         },
-//       ],
-//       paranoid: false,
-//     });
-
-//     if (!product) {
-//       return ApiResponse.error(res, ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
-//     }
-
-//     const baseUrl = `${req.protocol}://${req.get('host')}`;
-//     const transformedProduct = transformProductData(product, baseUrl);
-
-//     return ApiResponse.success(res, 'Product details', transformedProduct);
-//   } catch (error) {
-//     next(error);
-//   }
-// };
 
 // new getProductById function with review statistics
 export const getProductById = async (req, res, next) => {
