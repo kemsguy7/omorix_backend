@@ -12,6 +12,7 @@ import addressRoutes from './routes/addressRoutes.js';
 import paymentRoutes from './routes/paymentRoutes.js';
 import wishlistRoutes from './routes/wishlistRoutes.js';
 import reviewRoutes from './routes/reviewRoutes.js';
+import adminAnalyticsRoute from './routes/adminAnalytics.js';
 
 import { errorHandler } from './middlewares/error-handler.js';
 import swaggerUi from 'swagger-ui-express';
@@ -71,6 +72,7 @@ app.get('/', (req, res) => {
 
 app.use('/api/auth', authRoute);
 app.use('/api/admin', adminRoute);
+app.use('/api/admin', adminAnalyticsRoute);
 app.use('/api', categoryRoute);
 app.use('/api/orders', orderRoute);
 app.use('/api', productRoute);

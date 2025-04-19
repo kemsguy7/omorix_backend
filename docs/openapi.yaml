@@ -6,10 +6,11 @@ info:
   contact:
     email: support@omorix.com
 servers:
-  - url: https://omorix-backend.onrender.com/api
+  - url: https://omorixshop-backend.onrender.com/api
     description: Production Server
   - url: https://omorix-backend.onrender.com/api
     description: Development Server
+
 
 components:
   securitySchemes:
@@ -245,6 +246,45 @@ components:
       required:
         - name
         - slug
+    Category:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        slug:
+          type: string
+        description:
+          type: string
+          nullable: true
+        imageUrl:
+          type: string
+          format: uri
+          nullable: true
+        isActive:
+          type: boolean
+        displayOrder:
+          type: integer
+        parentId:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        deletedAt:
+          type: string
+          format: date-time
+          nullable: true
+        subcategories:
+          type: array
+          items:
+            $ref: '#/components/schemas/Category'
     ProductVariant:
       type: object
       properties:
@@ -353,6 +393,30 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ProductImage'
+        reviews:
+          type: object
+          properties:
+        avgRating:
+          type: number
+          format: float
+          description: Average product rating
+        totalReviews:
+          type: integer
+          description: Total number of reviews
+        distribution:
+          type: object
+          properties:
+            "1":
+              type: integer
+            "2":
+              type: integer
+            "3":
+              type: integer
+            "4":
+              type: integer
+            "5":
+              type: integer
+          description: Distribution of ratings by star count
         createdAt:
           type: string
           format: date-time
@@ -656,6 +720,14 @@ components:
         unitPrice:
           type: number
           format: float
+        imageUrl:
+          type: string
+          format: uri
+          description: URL to the product image
+        featuredImageUrl:
+          type: string
+          format: uri
+          description: URL to the featured product image
         addedAt:
           type: string
           format: date-time
@@ -1834,30 +1906,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'             
-  /admin/categories/{id}:
-    patch:
-      summary: Update a category
+  /admin/categories/with-deleted:
+    get:
+      summary: Get all categories including soft-deleted ones (Admin only)
       tags:
         - Admin
         - Categories
       security:
         - bearerAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/CategoryUpdateSchema'
       responses:
         '200':
-          description: Category updated
+          description: Categories retrieved (including soft-deleted)
           content:
             application/json:
               schema:
@@ -1866,27 +1925,19 @@ paths:
                   - type: object
                     properties:
                       data:
-                        $ref: '#/components/schemas/Category'
-        '400':
-          description: Validation error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Category'
         '403':
           description: Forbidden - Admin access required
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-        '404':
-          description: Category not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
+  /admin/categories/{id}/force:
     delete:
-      summary: Delete a category
+      summary: Permanently delete a category (Admin only)
+      description: Force deletes a category including soft-deleted ones. This action cannot be undone.
       tags:
         - Admin
         - Categories
@@ -1901,11 +1952,17 @@ paths:
             format: uuid
       responses:
         '204':
-          description: Category deleted
+          description: Category permanently deleted
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiResponse'
+        '400':
+          description: Bad request - Category contains products or subcategories
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '403':
           description: Forbidden - Admin access required
           content:
@@ -1914,6 +1971,98 @@ paths:
                 $ref: '#/components/schemas/Error'
         '404':
           description: Category not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /admin/categories/{id}/restore:
+    patch:
+      summary: Restore a soft-deleted category (Admin only)
+      tags:
+        - Admin
+        - Categories
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Category restored successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Category'
+        '400':
+          description: Bad request - Category is not deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden - Admin access required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Category not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /admin/categories/{id}:
+    delete:
+      summary: Soft delete a category
+      description: Marks a category as deleted but keeps it in the database. Use force delete to permanently remove.
+      tags:
+        - Admin
+        - Categories
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Category soft deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '400':
+          description: Bad request - Category contains products or subcategories
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden - Admin access required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Category not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict - Category is already deleted
           content:
             application/json:
               schema:
@@ -3390,6 +3539,225 @@ paths:
                 $ref: '#/components/schemas/Error'
         '404':
           description: Customer not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /admin/orders/stats:
+    get:
+      summary: Get order statistics
+      description: Retrieves order statistics for the admin dashboard.
+      tags:
+        - Admin
+        - Orders
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: period
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [week, month, year, all]
+            default: month
+      responses:
+        '200':
+          description: Order statistics retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          period:
+                            type: string
+                            enum: [week, month, year, all]
+                          orderCount:
+                            type: integer
+                            description: Total number of orders
+                          ordersChange:
+                            type: integer
+                            description: Percentage change in orders compared to previous period
+                          customerCount:
+                            type: integer
+                            description: Total number of customers who placed orders
+                          customersChange:
+                            type: integer
+                            description: Percentage change in customers compared to previous period
+                          pendingOrders:
+                            type: integer
+                            description: Number of pending orders
+                          processingOrders:
+                            type: integer
+                            description: Number of processing orders
+                          shippedOrders:
+                            type: integer
+                            description: Number of shipped orders
+                          deliveredOrders:
+                            type: integer
+                            description: Number of delivered orders
+                          canceledOrders:
+                            type: integer
+                            description: Number of canceled orders
+                          orderStatusCounts:
+                            type: object
+                            properties:
+                              pending:
+                                type: integer
+                              processing:
+                                type: integer
+                              shipped:
+                                type: integer
+                              delivered:
+                                type: integer
+                              canceled:
+                                type: integer
+                          recentOrders:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/Order'
+        '401':
+          description: Unauthorized - User must be authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden - Admin access required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /admin/sales/stats:
+    get:
+      summary: Get sales statistics
+      description: Retrieves sales statistics for the admin dashboard.
+      tags:
+        - Admin
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: period
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [year, all]
+            default: year
+      responses:
+        '200':
+          description: Sales statistics retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          period:
+                            type: string
+                            enum: [year, all]
+                          salesData:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                name:
+                                  type: string
+                                  description: Month name (Jan, Feb, etc.)
+                                value:
+                                  type: number
+                                  description: Sales amount for that month
+                          pieData:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                name:
+                                  type: string
+                                  description: Category name
+                                value:
+                                  type: number
+                                  description: Sales amount for that category
+                          totalSales:
+                            type: number
+                            description: Total sales amount
+        '401':
+          description: Unauthorized - User must be authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden - Admin access required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /admin/products/stats:
+    get:
+      summary: Get product statistics
+      description: Retrieves product statistics for the admin dashboard.
+      tags:
+        - Admin
+        - Products
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Product statistics retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          totalProducts:
+                            type: integer
+                            description: Total number of products
+                          outOfStock:
+                            type: integer
+                            description: Number of out-of-stock products
+                          lowStock:
+                            type: integer
+                            description: Number of low-stock products (less than 10)
+                          lowStockProducts:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                  format: uuid
+                                name:
+                                  type: string
+                                sku:
+                                  type: string
+                                stockQuantity:
+                                  type: integer
+                                price:
+                                  type: number
+        '401':
+          description: Unauthorized - User must be authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden - Admin access required
           content:
             application/json:
               schema:

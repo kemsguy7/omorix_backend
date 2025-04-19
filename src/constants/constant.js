@@ -163,6 +163,7 @@ export const PAYMENT_STATUS = {
   PARTIALLY_REFUNDED: 'partially_refunded',
   AUTHORIZED: 'authorized',
   VOIDED: 'voided',
+  COMPLETED: 'completed',
 };
 
 // Payment Methods

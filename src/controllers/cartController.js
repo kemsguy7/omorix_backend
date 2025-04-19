@@ -7,6 +7,7 @@ import {
   Order,
   OrderItem,
   User,
+  ProductImage,
 } from '../models/index.js';
 import ApiResponse from '../utils/ApiResponse.js';
 import {
@@ -50,6 +51,148 @@ async function getCartItems(cartId) {
   }
 }
 
+// export const getCart = async (req, res, next) => {
+//   try {
+//     let cart;
+//     const cartIdFromParam = req.params.cartId;
+
+//     if (req.user && req.user.id) {
+//       console.log('GetCart - Authenticated user:', req.user.id);
+//       if (cartIdFromParam) {
+//         cart = await Cart.findOne({
+//           where: { id: cartIdFromParam, userId: req.user.id, status: CART_STATUS.ACTIVE },
+//         });
+//         if (!cart) throw new Error('Cart not found or inactive');
+//         console.log('GetCart - Using explicit cartId from param:', cartIdFromParam);
+//       } else {
+//         const activeCarts = await Cart.findAll({
+//           where: { userId: req.user.id, status: CART_STATUS.ACTIVE },
+//           order: [['createdAt', 'ASC']],
+//         });
+//         cart = activeCarts.length
+//           ? activeCarts[0]
+//           : await Cart.create({
+//               userId: req.user.id,
+//               sessionId: null,
+//               status: CART_STATUS.ACTIVE,
+//               expiryDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+//             });
+//       }
+//     } else {
+//       const sessionId = req.session?.id || 'guest-session';
+//       if (cartIdFromParam) {
+//         cart = await Cart.findOne({
+//           where: { id: cartIdFromParam, sessionId, status: CART_STATUS.ACTIVE },
+//         });
+//         if (!cart) throw new Error('Cart not found or inactive');
+//       } else {
+//         const activeCarts = await Cart.findAll({
+//           where: { sessionId, status: CART_STATUS.ACTIVE },
+//           order: [['createdAt', 'ASC']],
+//         });
+//         cart = activeCarts.length
+//           ? activeCarts[0]
+//           : await Cart.create({
+//               userId: null,
+//               sessionId,
+//               status: CART_STATUS.ACTIVE,
+//               expiryDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+//             });
+//       }
+//     }
+
+//     const items = await CartItem.findAll({
+//       where: { cartId: cart.id },
+//       include: [
+//         {
+//           model: Product,
+//           as: 'product',
+//           include: [{ model: ProductVariant, as: 'variants', required: false }],
+//         },
+//       ],
+//     });
+
+//     const formattedItems = items.map((item) => {
+//       const product = item.product;
+//       const variant = item.variantId ? product.variants.find((v) => v.id === item.variantId) : null;
+
+//       return {
+//         id: item.id,
+//         cartId: item.cartId,
+//         productId: item.productId,
+//         variantId: item.variantId,
+//         quantity: item.quantity,
+//         unitPrice: parseFloat(item.unitPrice || product.price),
+//         addedAt: item.addedAt,
+//         createdAt: item.createdAt,
+//         updatedAt: item.updatedAt,
+//         product: {
+//           id: product.id,
+//           name: product.name,
+//           slug: product.slug,
+//           description: product.description,
+//           price: parseFloat(product.price),
+//           discountPercentage: product.discountPercentage || 0,
+//           stockQuantity: product.stockQuantity, // Centralized stock
+//           sku: product.sku,
+//           isActive: product.isActive,
+//           featuredImage: product.featuredImage || null,
+//           createdAt: product.createdAt,
+//           updatedAt: product.updatedAt,
+//           variants: variant
+//             ? [
+//                 {
+//                   id: variant.id,
+//                   productId: variant.productId,
+//                   size: variant.size,
+//                   color: variant.color,
+//                   material: variant.material,
+//                   additionalAttributes: variant.additionalAttributes || null,
+//                   price: parseFloat(variant.price || product.price),
+//                   stockQuantity: null, // Not used, included for compatibility
+//                   sku: variant.sku,
+//                   createdAt: variant.createdAt,
+//                   updatedAt: variant.updatedAt,
+//                 },
+//               ]
+//             : [],
+//         },
+//       };
+//     });
+
+//     const subtotal = formattedItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+//     const discount = 0;
+//     const shipping = 0;
+//     const tax = 0;
+//     const grandTotal = subtotal - discount + shipping + tax;
+
+//     const response = {
+//       cart: {
+//         id: cart.id,
+//         userId: cart.userId,
+//         sessionId: cart.sessionId,
+//         status: cart.status,
+//         expiryDate: cart.expiryDate,
+//       },
+//       items: formattedItems,
+//       summary: {
+//         subtotal: parseFloat(subtotal.toFixed(2)),
+//         discount: parseFloat(discount.toFixed(2)),
+//         shipping: parseFloat(shipping.toFixed(2)),
+//         tax: parseFloat(tax.toFixed(2)),
+//         grandTotal: parseFloat(grandTotal.toFixed(2)),
+//         itemCount: formattedItems.length,
+//       },
+//     };
+
+//     return ApiResponse.success(res, 'Cart retrieved successfully', response);
+//   } catch (error) {
+//     console.error('Error in getCart:', error.message, error.stack);
+//     next(error);
+//   }
+// };
+
+//new getCart with proper image handling
 export const getCart = async (req, res, next) => {
   try {
     let cart;
@@ -106,14 +249,31 @@ export const getCart = async (req, res, next) => {
         {
           model: Product,
           as: 'product',
-          include: [{ model: ProductVariant, as: 'variants', required: false }],
+          include: [
+            { model: ProductVariant, as: 'variants', required: false },
+            {
+              model: ProductImage,
+              as: 'images',
+              attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
+              required: false,
+              where: { isDefault: true },
+            },
+          ],
         },
       ],
     });
 
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
     const formattedItems = items.map((item) => {
       const product = item.product;
       const variant = item.variantId ? product.variants.find((v) => v.id === item.variantId) : null;
+
+      // Get default image if available
+      let imageUrl = null;
+      if (product.images && product.images.length > 0) {
+        const defaultImage = product.images.find((img) => img.isDefault) || product.images[0];
+        imageUrl = `${baseUrl}/api/products/images/${defaultImage.id}`;
+      }
 
       return {
         id: item.id,
@@ -132,10 +292,11 @@ export const getCart = async (req, res, next) => {
           description: product.description,
           price: parseFloat(product.price),
           discountPercentage: product.discountPercentage || 0,
-          stockQuantity: product.stockQuantity, // Centralized stock
+          stockQuantity: product.stockQuantity,
           sku: product.sku,
           isActive: product.isActive,
-          featuredImage: product.featuredImage || null,
+          imageUrl: imageUrl, // Use this instead of the base64 data
+          featuredImageUrl: imageUrl, // Use this instead of featuredImage
           createdAt: product.createdAt,
           updatedAt: product.updatedAt,
           variants: variant
@@ -191,6 +352,142 @@ export const getCart = async (req, res, next) => {
   }
 };
 
+// export const addToCart = async (req, res, next) => {
+//   const { productId, variantId, quantity } = req.body;
+//   let t;
+//   try {
+//     t = await sequelize.transaction();
+
+//     if (!productId) throw new Error('productId is required');
+//     if (quantity <= 0) throw new Error('Quantity must be positive');
+
+//     let cart;
+//     if (req.user && req.user.id) {
+//       cart = await Cart.findOne({
+//         where: { userId: req.user.id, status: CART_STATUS.ACTIVE },
+//         order: [['createdAt', 'ASC']],
+//         transaction: t,
+//       });
+//       if (!cart) {
+//         cart = await Cart.create(
+//           {
+//             userId: req.user.id,
+//             sessionId: null,
+//             status: CART_STATUS.ACTIVE,
+//             expiryDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+//           },
+//           { transaction: t },
+//         );
+//       }
+//     } else {
+//       const sessionId = req.session?.id || 'guest-session';
+//       cart = await Cart.findOne({
+//         where: { sessionId, status: CART_STATUS.ACTIVE },
+//         order: [['createdAt', 'ASC']],
+//         transaction: t,
+//       });
+//       if (!cart) {
+//         cart = await Cart.create(
+//           {
+//             userId: null,
+//             sessionId,
+//             status: CART_STATUS.ACTIVE,
+//             expiryDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+//           },
+//           { transaction: t },
+//         );
+//       }
+//     }
+
+//     const product = await Product.findByPk(productId, { transaction: t });
+//     if (!product) throw new Error(ERROR_MESSAGES.PRODUCT_NOT_FOUND);
+
+//     if (product.stockQuantity < quantity) {
+//       throw new Error('Insufficient stock for product');
+//     }
+
+//     let unitPrice;
+//     if (variantId) {
+//       const productVariant = await ProductVariant.findByPk(variantId, { transaction: t });
+//       if (!productVariant || productVariant.productId !== productId) {
+//         throw new Error('Invalid product variant');
+//       }
+//       unitPrice = parseFloat(productVariant.price || product.price);
+//     } else {
+//       unitPrice = parseFloat(product.price);
+//     }
+
+//     if (isNaN(unitPrice) || unitPrice <= 0) {
+//       throw new Error(`Invalid price for product: ${unitPrice}`);
+//     }
+
+//     const existingItem = await CartItem.findOne({
+//       where: { cartId: cart.id, productId, variantId: variantId || null },
+//       transaction: t,
+//     });
+
+//     if (existingItem) {
+//       const totalQuantity = existingItem.quantity + quantity;
+//       if (product.stockQuantity < totalQuantity) {
+//         throw new Error('Insufficient stock for product');
+//       }
+//       await existingItem.update({ quantity: totalQuantity, unitPrice }, { transaction: t });
+//     } else {
+//       await CartItem.create(
+//         {
+//           cartId: cart.id,
+//           productId,
+//           variantId: variantId || null,
+//           quantity,
+//           unitPrice,
+//           addedAt: new Date(),
+//         },
+//         { transaction: t },
+//       );
+//     }
+
+//     await t.commit();
+
+//     const cartItems = await getCartItems(cart.id);
+//     const subtotal = cartItems.reduce(
+//       (sum, item) => sum + parseFloat(item.unitPrice) * item.quantity,
+//       0,
+//     );
+//     const discount = 0;
+//     const shipping = 0;
+//     const tax = 0;
+//     const grandTotal = subtotal - discount + shipping + tax;
+
+//     return ApiResponse.success(res, 'Item added to cart', {
+//       cartItems: cartItems.map((item) => ({
+//         id: item.id,
+//         cartId: item.cartId,
+//         productId: item.productId,
+//         variantId: item.variantId,
+//         quantity: item.quantity,
+//         unitPrice: parseFloat(item.unitPrice),
+//         addedAt: item.addedAt,
+//         createdAt: item.createdAt,
+//         updatedAt: item.updatedAt,
+//         product: item.product,
+//       })),
+//       summary: {
+//         subtotal: parseFloat(subtotal.toFixed(2)),
+//         discount: parseFloat(discount.toFixed(2)),
+//         shipping: parseFloat(shipping.toFixed(2)),
+//         tax: parseFloat(tax.toFixed(2)),
+//         grandTotal: parseFloat(grandTotal.toFixed(2)),
+//         itemCount: cartItems.length,
+//       },
+//     });
+//   } catch (error) {
+//     if (t && !t.finished) await t.rollback();
+//     console.error('Error in addToCart:', error.message, error.stack);
+//     next(error);
+//   }
+// };
+
+//new addToCart functionality with proper image handling
 export const addToCart = async (req, res, next) => {
   const { productId, variantId, quantity } = req.body;
   let t;
@@ -238,7 +535,20 @@ export const addToCart = async (req, res, next) => {
       }
     }
 
-    const product = await Product.findByPk(productId, { transaction: t });
+    const product = await Product.findByPk(productId, {
+      transaction: t,
+      include: [
+        {
+          model: ProductImage,
+          as: 'images',
+          attributes: ['id', 'isDefault', 'mimeType'],
+          where: { isDefault: true },
+          required: false,
+          limit: 1,
+        },
+      ],
+    });
+
     if (!product) throw new Error(ERROR_MESSAGES.PRODUCT_NOT_FOUND);
 
     if (product.stockQuantity < quantity) {
@@ -287,18 +597,40 @@ export const addToCart = async (req, res, next) => {
 
     await t.commit();
 
-    const cartItems = await getCartItems(cart.id);
-    const subtotal = cartItems.reduce(
-      (sum, item) => sum + parseFloat(item.unitPrice) * item.quantity,
-      0,
-    );
-    const discount = 0;
-    const shipping = 0;
-    const tax = 0;
-    const grandTotal = subtotal - discount + shipping + tax;
+    // Get updated cart with proper image URL handling
+    const cartItems = await CartItem.findAll({
+      where: { cartId: cart.id },
+      include: [
+        {
+          model: Product,
+          as: 'product',
+          include: [
+            { model: ProductVariant, as: 'variants', required: false },
+            {
+              model: ProductImage,
+              as: 'images',
+              attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
+              required: false,
+              where: { isDefault: true },
+            },
+          ],
+        },
+      ],
+    });
 
-    return ApiResponse.success(res, 'Item added to cart', {
-      cartItems: cartItems.map((item) => ({
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const formattedItems = cartItems.map((item) => {
+      const product = item.product;
+      const variant = item.variantId ? product.variants.find((v) => v.id === item.variantId) : null;
+
+      // Get default image if available
+      let imageUrl = null;
+      if (product.images && product.images.length > 0) {
+        const defaultImage = product.images.find((img) => img.isDefault) || product.images[0];
+        imageUrl = `${baseUrl}/api/products/images/${defaultImage.id}`;
+      }
+
+      return {
         id: item.id,
         cartId: item.cartId,
         productId: item.productId,
@@ -308,15 +640,59 @@ export const addToCart = async (req, res, next) => {
         addedAt: item.addedAt,
         createdAt: item.createdAt,
         updatedAt: item.updatedAt,
-        product: item.product,
-      })),
+        product: {
+          id: product.id,
+          name: product.name,
+          slug: product.slug,
+          description: product.description,
+          price: parseFloat(product.price),
+          discountPercentage: product.discountPercentage || 0,
+          stockQuantity: product.stockQuantity,
+          sku: product.sku,
+          isActive: product.isActive,
+          imageUrl: imageUrl, // Use this instead of the base64 data
+          featuredImageUrl: imageUrl, // Use this instead of featuredImage
+          createdAt: product.createdAt,
+          updatedAt: product.updatedAt,
+          variants: variant
+            ? [
+                {
+                  id: variant.id,
+                  productId: variant.productId,
+                  size: variant.size,
+                  color: variant.color,
+                  material: variant.material,
+                  additionalAttributes: variant.additionalAttributes || null,
+                  price: parseFloat(variant.price || product.price),
+                  stockQuantity: null,
+                  sku: variant.sku,
+                  createdAt: variant.createdAt,
+                  updatedAt: variant.updatedAt,
+                },
+              ]
+            : [],
+        },
+      };
+    });
+
+    const subtotal = formattedItems.reduce(
+      (sum, item) => sum + parseFloat(item.unitPrice) * item.quantity,
+      0,
+    );
+    const discount = 0;
+    const shipping = 0;
+    const tax = 0;
+    const grandTotal = subtotal - discount + shipping + tax;
+
+    return ApiResponse.success(res, 'Item added to cart', {
+      cartItems: formattedItems,
       summary: {
         subtotal: parseFloat(subtotal.toFixed(2)),
         discount: parseFloat(discount.toFixed(2)),
         shipping: parseFloat(shipping.toFixed(2)),
         tax: parseFloat(tax.toFixed(2)),
         grandTotal: parseFloat(grandTotal.toFixed(2)),
-        itemCount: cartItems.length,
+        itemCount: formattedItems.length,
       },
     });
   } catch (error) {

@@ -3,7 +3,7 @@ import app from './app.js';
 import sequelize from './config/database.js';
 import logger from './utils/logger.js';
 // import https from 'https';
-// import cron from 'node-cron';
+import cron from 'node-cron';
 
 dotenv.config();
 
@@ -11,7 +11,7 @@ const PORT = process.env.PORT || 3000;
 
 async function startServer() {
   try {
-    await sequelize.sync();
+    await sequelize.sync({ alter: true });
     app.listen(PORT, '0.0.0.0', () => {
       logger.info(`Server is running on port ${PORT}`);
     });
@@ -21,14 +21,19 @@ async function startServer() {
   }
 }
 
-// function keepAlive(url) {
-//   https
-//     .get(url, (res) => {
-//       logger.info(`Status: ${res.statusCode}`);
-//     })
-//     .on('error', (error) => {
-//       console.error(`Error: ${error.message}`);
-//     });
-// }
+function keepAlive(url) {
+  https
+    .get(url, (res) => {
+      logger.info(`Status: ${res.statusCode}`);
+    })
+    .on('error', (error) => {
+      console.error(`Error: ${error.message}`);
+    });
+}
+
+cron.schedule('*/14 * * * *', () => {
+  keepAlive('https://omorixshop-backend.onrender.com');
+  logger.info('Pinged the server every 14 minutes');
+});
 
 startServer();

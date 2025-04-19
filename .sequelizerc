@@ -1,3 +1,13 @@
+// // .sequelizerc
+// const path = require('path');
+
+// module.exports = {
+//   config: path.resolve('config', 'sequelize-config.cjs'),
+//   'models-path': path.resolve('models'),
+//   'seeders-path': path.resolve('seeders'),
+//   'migrations-path': path.resolve('migrations'),
+// };
+
 // .sequelizerc
 const path = require('path');
 
@@ -6,4 +16,5 @@ module.exports = {
   'models-path': path.resolve('models'),
   'seeders-path': path.resolve('seeders'),
   'migrations-path': path.resolve('migrations'),
+  'migration-file-extension': '.js',
 };
