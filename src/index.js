@@ -2,7 +2,7 @@ import dotenv from 'dotenv';
 import app from './app.js';
 import sequelize from './config/database.js';
 import logger from './utils/logger.js';
-// import https from 'https';
+import https from 'https';
 import cron from 'node-cron';
 
 dotenv.config();
@@ -11,7 +11,7 @@ const PORT = process.env.PORT || 3000;
 
 async function startServer() {
   try {
-    await sequelize.sync({ alter: true });
+    await sequelize.sync();
     app.listen(PORT, '0.0.0.0', () => {
       logger.info(`Server is running on port ${PORT}`);
     });

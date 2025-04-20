@@ -27,7 +27,7 @@ router.post('/cart', optionalAuthenticateToken, validateRequest(cartItemSchema),
 router.post('/cart/checkout', optionalAuthenticateToken, checkout);
 
 // Routes that require authentication
-router.patch('/cart', authenticateToken, validateRequest(cartUpdateSchema), updateCart);
+router.patch('/cart', optionalAuthenticateToken, validateRequest(cartUpdateSchema), updateCart);
 router.delete('/cart', authenticateToken, validateRequest(cartItemSchema), removeFromCart);
 router.post('/', authenticateToken, validateRequest(orderSchema), placeOrder);
 router.get('/', authenticateToken, getCustomerOrders);
