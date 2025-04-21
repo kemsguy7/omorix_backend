@@ -22,7 +22,6 @@ import {
 } from '../constants/constant.js';
 import { sendOrderConfirmationEmail } from '../services/emailService.js';
 
-
 // Helper function to fetch cart items (unchanged except logging)
 async function getCartItems(cartId) {
   try {
@@ -74,11 +73,11 @@ export const getCart = async (req, res, next) => {
         cart = activeCarts.length
           ? activeCarts[0]
           : await Cart.create({
-            userId: req.user.id,
-            sessionId: null,
-            status: CART_STATUS.ACTIVE,
-            expiryDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-          });
+              userId: req.user.id,
+              sessionId: null,
+              status: CART_STATUS.ACTIVE,
+              expiryDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+            });
       }
     } else {
       const sessionId = req.session?.id || 'guest-session';
@@ -95,11 +94,11 @@ export const getCart = async (req, res, next) => {
         cart = activeCarts.length
           ? activeCarts[0]
           : await Cart.create({
-            userId: null,
-            sessionId,
-            status: CART_STATUS.ACTIVE,
-            expiryDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-          });
+              userId: null,
+              sessionId,
+              status: CART_STATUS.ACTIVE,
+              expiryDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+            });
       }
     }
 
@@ -161,20 +160,20 @@ export const getCart = async (req, res, next) => {
           updatedAt: product.updatedAt,
           variants: variant
             ? [
-              {
-                id: variant.id,
-                productId: variant.productId,
-                size: variant.size,
-                color: variant.color,
-                material: variant.material,
-                additionalAttributes: variant.additionalAttributes || null,
-                price: parseFloat(variant.price || product.price),
-                stockQuantity: null, // Not used, included for compatibility
-                sku: variant.sku,
-                createdAt: variant.createdAt,
-                updatedAt: variant.updatedAt,
-              },
-            ]
+                {
+                  id: variant.id,
+                  productId: variant.productId,
+                  size: variant.size,
+                  color: variant.color,
+                  material: variant.material,
+                  additionalAttributes: variant.additionalAttributes || null,
+                  price: parseFloat(variant.price || product.price),
+                  stockQuantity: null, // Not used, included for compatibility
+                  sku: variant.sku,
+                  createdAt: variant.createdAt,
+                  updatedAt: variant.updatedAt,
+                },
+              ]
             : [],
         },
       };
@@ -211,7 +210,6 @@ export const getCart = async (req, res, next) => {
     next(error);
   }
 };
-
 
 //new addToCart functionality with proper image handling
 export const addToCart = async (req, res, next) => {
@@ -382,20 +380,20 @@ export const addToCart = async (req, res, next) => {
           updatedAt: product.updatedAt,
           variants: variant
             ? [
-              {
-                id: variant.id,
-                productId: variant.productId,
-                size: variant.size,
-                color: variant.color,
-                material: variant.material,
-                additionalAttributes: variant.additionalAttributes || null,
-                price: parseFloat(variant.price || product.price),
-                stockQuantity: null,
-                sku: variant.sku,
-                createdAt: variant.createdAt,
-                updatedAt: variant.updatedAt,
-              },
-            ]
+                {
+                  id: variant.id,
+                  productId: variant.productId,
+                  size: variant.size,
+                  color: variant.color,
+                  material: variant.material,
+                  additionalAttributes: variant.additionalAttributes || null,
+                  price: parseFloat(variant.price || product.price),
+                  stockQuantity: null,
+                  sku: variant.sku,
+                  createdAt: variant.createdAt,
+                  updatedAt: variant.updatedAt,
+                },
+              ]
             : [],
         },
       };
@@ -428,7 +426,6 @@ export const addToCart = async (req, res, next) => {
   }
 };
 
-
 export const updateCart = async (req, res, next) => {
   const { items } = req.body;
   const t = await sequelize.transaction();
@@ -439,14 +436,14 @@ export const updateCart = async (req, res, next) => {
       // Authenticated user
       cart = await Cart.findOne({
         where: { userId: req.user.id, status: CART_STATUS.ACTIVE },
-        transaction: t
+        transaction: t,
       });
     } else {
       // Guest user
       const sessionId = req.session?.id || 'guest-session';
       cart = await Cart.findOne({
         where: { sessionId, status: CART_STATUS.ACTIVE },
-        transaction: t
+        transaction: t,
       });
     }
 
@@ -465,7 +462,7 @@ export const updateCart = async (req, res, next) => {
             required: false,
             where: { isDefault: true },
           },
-        ]
+        ],
       });
 
       if (!product) throw new Error(ERROR_MESSAGES.PRODUCT_NOT_FOUND);
@@ -567,20 +564,20 @@ export const updateCart = async (req, res, next) => {
           updatedAt: product.updatedAt,
           variants: variant
             ? [
-              {
-                id: variant.id,
-                productId: variant.productId,
-                size: variant.size,
-                color: variant.color,
-                material: variant.material,
-                additionalAttributes: variant.additionalAttributes || null,
-                price: parseFloat(variant.price || product.price),
-                stockQuantity: null,
-                sku: variant.sku,
-                createdAt: variant.createdAt,
-                updatedAt: variant.updatedAt,
-              },
-            ]
+                {
+                  id: variant.id,
+                  productId: variant.productId,
+                  size: variant.size,
+                  color: variant.color,
+                  material: variant.material,
+                  additionalAttributes: variant.additionalAttributes || null,
+                  price: parseFloat(variant.price || product.price),
+                  stockQuantity: null,
+                  sku: variant.sku,
+                  createdAt: variant.createdAt,
+                  updatedAt: variant.updatedAt,
+                },
+              ]
             : [],
         },
       };

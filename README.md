@@ -78,8 +78,8 @@ Welcome to the Omorix API, a comprehensive backend solution for the Omorix e-com
 
 ## Usage
 
-- API base URL: `https://omorix-backend.onrender.com/api`
-- Interactive API docs: `https://omorix-backend.onrender.com/api-docs`
+- API base URL: `https://omorixshop-backend.onrender.com/api`
+- Interactive API docs: `http://omorixshop-backend.onrender.com/api-docs/`
 - Authenticate users to get a token and use protected endpoints.
 
 ### Example Workflow
@@ -147,35 +147,36 @@ GET /api/orders?limit=10&offset=0&status=pending
 ### Utility for Image Uploads
 
 ```javascript
-import multer from 'multer'
-import path from 'path'
+import multer from 'multer';
+import path from 'path';
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    cb(null, 'uploads/')
+    cb(null, 'uploads/');
   },
   filename: (req, file, cb) => {
-    cb(null, `${Date.now()}-${file.originalname}`)
-  }
-})
+    cb(null, `${Date.now()}-${file.originalname}`);
+  },
+});
 
 const upload = multer({
   storage,
   fileFilter: (req, file, cb) => {
-    const filetypes = /jpeg|jpg|png/
+    const filetypes = /jpeg|jpg|png/;
     const isValid =
-      filetypes.test(path.extname(file.originalname).toLowerCase()) && filetypes.test(file.mimetype)
-    return isValid ? cb(null, true) : cb(new Error('Only JPEG/JPG/PNG images are allowed'))
-  }
-}).single('image')
+      filetypes.test(path.extname(file.originalname).toLowerCase()) &&
+      filetypes.test(file.mimetype);
+    return isValid ? cb(null, true) : cb(new Error('Only JPEG/JPG/PNG images are allowed'));
+  },
+}).single('image');
 
 export default (req, res, next) => {
   upload(req, res, (err) => {
-    if (err) return res.status(400).json({ message: err.message })
-    req.imageUrl = req.file ? `/uploads/${req.file.filename}` : null
-    next()
-  })
-}
+    if (err) return res.status(400).json({ message: err.message });
+    req.imageUrl = req.file ? `/uploads/${req.file.filename}` : null;
+    next();
+  });
+};
 ```
 
 ## Testing

@@ -304,7 +304,7 @@ const generatePaymentConfirmationEmailTemplate = (order) => {
                 <p>We'll notify you when your order has been shipped. You can track your order status by visiting our website.</p>
                 
                 <div style="text-align: center; margin: 30px 0;">
-                    <a href="${process.env.FRONTEND_URL || 'https://omorix-backend.onrender.com'}/orders/${order.id}" class="button">Track Your Order</a>
+                    <a href="${process.env.FRONTEND_URL || 'localhost'}/orders/${order.id}" class="button">Track Your Order</a>
                 </div>
                 
                 <div class="support">
@@ -411,7 +411,7 @@ const generateOrderShippedEmailTemplate = (order) => {
                 <p>You can track your order status by visiting our website.</p>
                 
                 <div style="text-align: center; margin: 30px 0;">
-                    <a href="${process.env.FRONTEND_URL || 'https://omorix-backend.onrender.com'}/orders/${order.id}" class="button">View Order Details</a>
+                    <a href="${process.env.FRONTEND_URL || 'https://localhost/5173'}/orders/${order.id}" class="button">View Order Details</a>
                 </div>
                 
                 <div class="support">
