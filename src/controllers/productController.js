@@ -14,7 +14,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { Op } from 'sequelize';
 
 // Helper function to transform product data for API responses
-const transformProductData = (product, baseUrl = '') => {
+export const transformProductData = (product, baseUrl = '') => {
   if (!product) return null;
 
   const productJSON = product.toJSON ? product.toJSON() : { ...product };
