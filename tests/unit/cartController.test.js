@@ -538,4 +538,257 @@ describe('Cart Controller', () => {
       });
     });
   });
+
+  describe('checkout', () => {
+    beforeEach(() => {
+      // Set up default request body for checkout
+      req.body = {
+        firstName: 'Test',
+        lastName: 'User',
+        phone: '1234567890',
+        email: 'user@example.com',
+        deliveryAddress: '123 Test St',
+        city: 'Test City',
+        postCode: '12345',
+        country: 'Test Country',
+        paymentMethod: PAYMENT_METHODS.PAYPAL,
+        shippingMethod: 'standard',
+        taxRate: 5,
+      };
+    });
+
+    test('should successfully checkout for authenticated user with PayPal', async () => {
+      await checkout(req, res, next);
+
+      // Check if cart was found
+      expect(Cart.findOne).toHaveBeenCalledWith({
+        where: { userId: 'user123', status: CART_STATUS.ACTIVE },
+        transaction: expect.any(Object),
+      });
+
+      // Check if user was found
+      expect(User.findByPk).toHaveBeenCalledWith('user123', {
+        attributes: ['email'],
+        transaction: expect.any(Object),
+      });
+
+      // Check if order was created
+      expect(Order.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'user123',
+          status: ORDER_STATUS.PENDING,
+          paymentStatus: PAYMENT_STATUS.PENDING,
+          paymentMethod: PAYMENT_METHODS.PAYPAL,
+        }),
+        expect.any(Object),
+      );
+
+      // Check if order items were created
+      expect(OrderItem.bulkCreate).toHaveBeenCalled();
+
+      // Check if product stock was updated
+      expect(Product.update).toHaveBeenCalled();
+
+      // Check if cart status was updated
+      expect(Cart.update).toHaveBeenCalledWith(
+        { status: CART_STATUS.CONVERTED },
+        { where: { id: 'cart123' }, transaction: expect.any(Object) },
+      );
+
+      // Check if cart items were removed
+      expect(CartItem.destroy).toHaveBeenCalledWith({
+        where: { cartId: 'cart123' },
+        transaction: expect.any(Object),
+      });
+
+      // Check if PayPal order was created
+      expect(createPayPalOrder).toHaveBeenCalled();
+
+      // Check if response was sent
+      expect(ApiResponse.success).toHaveBeenCalledWith(
+        res,
+        'Checkout successful - Redirecting to PayPal',
+        expect.objectContaining({
+          orderId: expect.any(String),
+          orderNumber: expect.any(String),
+          paypal: expect.objectContaining({
+            orderId: 'paypal123',
+            approvalUrl: 'https://www.paypal.com/approve/paypal123',
+          }),
+        }),
+        HTTP_STATUS_CODES.CREATED,
+      );
+
+      // Check if transaction was committed
+      expect(mockTransaction.commit).toHaveBeenCalled();
+    });
+
+    test('should successfully checkout for guest user', async () => {
+      req.user = null;
+      req.body.email = 'guest@example.com';
+
+      await checkout(req, res, next);
+
+      // Check if cart was found with session ID
+      expect(Cart.findOne).toHaveBeenCalledWith({
+        where: { sessionId: 'session123', status: CART_STATUS.ACTIVE },
+        transaction: expect.any(Object),
+      });
+
+      // Check if order was created
+      expect(Order.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: null,
+          email: 'guest@example.com',
+          status: ORDER_STATUS.PENDING,
+          paymentStatus: PAYMENT_STATUS.PENDING,
+        }),
+        expect.any(Object),
+      );
+
+      // Check if response was sent
+      expect(ApiResponse.success).toHaveBeenCalledWith(
+        res,
+        'Checkout successful - Redirecting to PayPal',
+        expect.any(Object),
+        HTTP_STATUS_CODES.CREATED,
+      );
+
+      // Check if transaction was committed
+      expect(mockTransaction.commit).toHaveBeenCalled();
+    });
+
+    test('should handle empty cart', async () => {
+      // Mock empty cart items
+      CartItem.findAll.mockResolvedValueOnce([]);
+
+      await checkout(req, res, next);
+
+      // Check if error was passed to next
+      expect(next).toHaveBeenCalledWith(expect.any(Error));
+      expect(next.mock.calls[0][0].message).toBe(ERROR_MESSAGES.CART_EMPTY);
+
+      // Check if transaction was rolled back
+      expect(mockTransaction.rollback).toHaveBeenCalled();
+    });
+
+    test('should handle insufficient stock', async () => {
+      // Mock product with insufficient stock
+      Product.findAll.mockResolvedValueOnce([
+        {
+          id: 'product123',
+          name: 'Test Product',
+          price: 10.99,
+          stockQuantity: 1, // Less than required (2)
+          images: [{ id: 'img123', isDefault: true, mimeType: 'image/jpeg' }],
+        },
+      ]);
+
+      await checkout(req, res, next);
+
+      // Check if error was passed to next
+      expect(next).toHaveBeenCalledWith(expect.any(Error));
+      expect(next.mock.calls[0][0].message).toContain('Insufficient stock');
+
+      // Check if transaction was rolled back
+      expect(mockTransaction.rollback).toHaveBeenCalled();
+    });
+
+    test('should handle missing email for guest checkout', async () => {
+      req.user = null;
+      req.body.email = undefined;
+
+      await checkout(req, res, next);
+
+      // Check if error was passed to next
+      expect(next).toHaveBeenCalledWith(expect.any(Error));
+      expect(next.mock.calls[0][0].message).toBe('Email is required for guest checkout');
+
+      // Check if transaction was rolled back
+      expect(mockTransaction.rollback).toHaveBeenCalled();
+    });
+
+    test('should handle PayPal order creation failure', async () => {
+      // Mock PayPal order creation failure
+      createPayPalOrder.mockRejectedValueOnce(new Error('PayPal error'));
+
+      await checkout(req, res, next);
+
+      // Check if response was still sent (error is caught and logged)
+      expect(ApiResponse.success).toHaveBeenCalledWith(
+        res,
+        'Checkout successful - Redirecting to PayPal',
+        expect.any(Object),
+        HTTP_STATUS_CODES.CREATED,
+      );
+
+      // Check if transaction was committed
+      expect(mockTransaction.commit).toHaveBeenCalled();
+    });
+
+    test('should handle non-PayPal payment method', async () => {
+      req.body.paymentMethod = 'credit_card';
+
+      await checkout(req, res, next);
+
+      // Check if order confirmation email was attempted
+      expect(sendOrderConfirmationEmail).toHaveBeenCalled();
+
+      // Check if response was sent without PayPal data
+      expect(ApiResponse.success).toHaveBeenCalledWith(
+        res,
+        'Checkout successful',
+        expect.objectContaining({
+          orderId: expect.any(String),
+          orderNumber: expect.any(String),
+          summary: expect.any(Object),
+        }),
+        HTTP_STATUS_CODES.CREATED,
+      );
+
+      // Check if PayPal order was not created
+      expect(createPayPalOrder).not.toHaveBeenCalled();
+    });
+
+    test('should create new cart if none exists', async () => {
+      // Mock no active cart
+      Cart.findOne.mockResolvedValueOnce(null);
+
+      await checkout(req, res, next);
+
+      // Check if new cart was created
+      expect(Cart.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'user123',
+          status: CART_STATUS.ACTIVE,
+        }),
+        expect.any(Object),
+      );
+
+      // Check if error was passed due to empty cart
+      expect(next).toHaveBeenCalledWith(expect.any(Error));
+      expect(next.mock.calls[0][0].message).toBe(ERROR_MESSAGES.CART_EMPTY);
+    });
+
+    test('should calculate correct financial summary', async () => {
+      await checkout(req, res, next);
+
+      // Check if response contains correct financial summary
+      expect(ApiResponse.success).toHaveBeenCalledWith(
+        res,
+        expect.any(String),
+        expect.objectContaining({
+          summary: expect.objectContaining({
+            subtotal: 31.98, // 2 * 15.99
+            discount: 0,
+            deliveryFee: 5.0, // standard shipping
+            tax: 1.6, // 5% of 31.98
+            totalAmount: 38.58,
+            itemCount: 1,
+          }),
+        }),
+        HTTP_STATUS_CODES.CREATED,
+      );
+    });
+  });
 });
