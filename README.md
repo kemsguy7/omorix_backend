@@ -203,17 +203,10 @@ Test the API using Postman or a similar tool. Key endpoints:
 - `POST /api/admin/categories` – Create a category with image upload.
 - `GET /api/admin/customers` – View all customers.
 
-## Contributing
+## Testing
 
-1. Fork the repository.
-2. Create a feature branch: `git checkout -b feature/your-feature`
-3. Commit changes: `git commit -m "Add your feature"`
-4. Push to the branch: `git push origin feature/your-feature`
-5. Open a Pull Request.
-
-## License
-
-This project is licensed under the MIT License. See the LICENSE file for details.
+- `To run general test :` npm test
+- `To run test for a specific file :` npm test -- tests/unit/cartController.test.js
 
 ## Contact
 

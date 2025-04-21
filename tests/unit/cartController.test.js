@@ -10,25 +10,30 @@ jest.unstable_mockModule('../../src/config/database.js', () => ({
         finished: false,
       }),
     ),
+    literal: jest.fn().mockImplementation((value) => value),
+    fn: jest.fn(),
+    col: jest.fn(),
   },
 }));
 
 jest.unstable_mockModule('../../src/models/index.js', () => ({
   Cart: {
     findOne: jest.fn(),
+    findAll: jest.fn(),
     create: jest.fn(),
-    update: jest.fn(),
+    update: jest.fn().mockResolvedValue([1]),
   },
   CartItem: {
     findOne: jest.fn(),
     findAll: jest.fn(),
     create: jest.fn(),
     destroy: jest.fn(),
+    update: jest.fn(),
   },
   Product: {
     findByPk: jest.fn(),
     findAll: jest.fn(),
-    update: jest.fn(),
+    update: jest.fn().mockResolvedValue([1]),
   },
   ProductVariant: {
     findByPk: jest.fn(),
@@ -37,7 +42,7 @@ jest.unstable_mockModule('../../src/models/index.js', () => ({
   ProductImage: {},
   Order: {
     create: jest.fn(),
-    update: jest.fn(),
+    update: jest.fn().mockResolvedValue([1]),
     findByPk: jest.fn(),
   },
   OrderItem: {
@@ -78,13 +83,12 @@ const ApiResponse = (await import('../../src/utils/ApiResponse.js')).default;
 const { sendOrderConfirmationEmail } = await import('../../src/services/emailService.js');
 const { createPayPalOrder } = await import('../../src/services/paypalService.js');
 
-// Import constants (not mocked)
+// Import constants
 import {
   CART_STATUS,
   ORDER_STATUS,
   PAYMENT_STATUS,
   PAYMENT_METHODS,
-  SHIPPING_METHODS,
   SHIPPING_FEES,
 } from '../../src/constants/constant.js';
 
@@ -92,10 +96,19 @@ describe('Cart Controller', () => {
   let req;
   let res;
   let next;
+  let mockTransaction;
 
   beforeEach(() => {
     // Reset all mocks
     jest.clearAllMocks();
+
+    // Create a fresh mock transaction
+    mockTransaction = {
+      commit: jest.fn().mockResolvedValue(null),
+      rollback: jest.fn().mockResolvedValue(null),
+      finished: false,
+    };
+    sequelize.transaction.mockResolvedValue(mockTransaction);
 
     // Mock request object
     req = {
@@ -114,6 +127,127 @@ describe('Cart Controller', () => {
 
     // Mock next function
     next = jest.fn();
+
+    // Setup default mocks
+    Cart.findOne.mockResolvedValue({
+      id: 'cart123',
+      userId: 'user123',
+      sessionId: null,
+      status: CART_STATUS.ACTIVE,
+    });
+
+    Cart.create.mockResolvedValue({
+      id: 'new-cart123',
+      userId: 'user123',
+      sessionId: null,
+      status: CART_STATUS.ACTIVE,
+    });
+
+    // Updated Product.findByPk mock to match actual implementation
+    Product.findByPk.mockImplementation((id, options) => {
+      return Promise.resolve({
+        id: 'product123',
+        name: 'Test Product',
+        price: 10.99,
+        stockQuantity: 10,
+        images: [{ id: 'img123', isDefault: true, mimeType: 'image/jpeg' }],
+      });
+    });
+
+    ProductVariant.findByPk.mockResolvedValue({
+      id: 'variant123',
+      productId: 'product123',
+      price: 15.99,
+      size: 'M',
+      color: 'Blue',
+    });
+
+    CartItem.findOne.mockResolvedValue(null);
+    CartItem.create.mockResolvedValue({
+      id: 'cartItem123',
+      cartId: 'cart123',
+      productId: 'product123',
+      variantId: 'variant123',
+      quantity: 2,
+      unitPrice: 15.99,
+    });
+
+    CartItem.findAll.mockResolvedValue([
+      {
+        id: 'cartItem123',
+        cartId: 'cart123',
+        productId: 'product123',
+        variantId: 'variant123',
+        quantity: 2,
+        unitPrice: 15.99,
+        product: {
+          id: 'product123',
+          name: 'Test Product',
+          price: 10.99,
+          images: [{ id: 'img123', isDefault: true, mimeType: 'image/jpeg' }],
+          variants: [
+            {
+              id: 'variant123',
+              productId: 'product123',
+              price: 15.99,
+              size: 'M',
+              color: 'Blue',
+            },
+          ],
+        },
+      },
+    ]);
+
+    User.findByPk.mockResolvedValue({
+      id: 'user123',
+      email: 'user@example.com',
+    });
+
+    Order.create.mockResolvedValue({
+      id: 'order123',
+      orderNumber: 'ORD-12345',
+      status: ORDER_STATUS.PENDING,
+      paymentStatus: PAYMENT_STATUS.PENDING,
+      totalAmount: 42.97,
+      subtotal: 37.97,
+      tax: 1.9,
+      deliveryFee: 5.0,
+      discount: 0,
+      firstName: 'Test',
+      lastName: 'User',
+      deliveryAddress: '123 Test St',
+      city: 'Test City',
+      postCode: '12345',
+      items: [
+        {
+          productId: 'product123',
+          variantId: 'variant123',
+          quantity: 2,
+          unitPrice: 15.99,
+          productSnapshot: {
+            name: 'Test Product 1',
+          },
+        },
+      ],
+    });
+
+    OrderItem.bulkCreate.mockResolvedValue([
+      {
+        id: 'orderItem123',
+        orderId: 'order123',
+        productId: 'product123',
+        variantId: 'variant123',
+        quantity: 2,
+        unitPrice: 15.99,
+        subtotal: 31.98,
+      },
+    ]);
+
+    // Setup SHIPPING_FEES mock
+    global.SHIPPING_FEES = {
+      standard: 5.0,
+      express: 10.0,
+    };
   });
 
   describe('addToCart', () => {
@@ -350,6 +484,58 @@ describe('Cart Controller', () => {
       });
     });
   });
+  describe('updateCart', () => {
+    beforeEach(() => {
+      req.body = {
+        items: [
+          {
+            productId: 'product123',
+            variantId: 'variant123',
+            quantity: 3,
+          },
+        ],
+      };
+    });
 
-  // Additional tests for updateCart and checkout would follow similar pattern...
+    test('should update cart items for authenticated user', async () => {
+      await updateCart(req, res, next);
+      expect(Cart.findOne).toHaveBeenCalled();
+      expect(Product.findByPk).toHaveBeenCalled();
+      expect(mockTransaction.commit).toHaveBeenCalled();
+      expect(ApiResponse.success).toHaveBeenCalled();
+    });
+
+    test('should handle cart not found', async () => {
+      Cart.findOne.mockResolvedValueOnce(null);
+      await updateCart(req, res, next);
+      expect(next).toHaveBeenCalledWith(expect.any(Error));
+      expect(mockTransaction.rollback).toHaveBeenCalled();
+    });
+
+    test('should handle insufficient stock', async () => {
+      Product.findByPk.mockResolvedValueOnce({
+        id: 'product123',
+        name: 'Test Product',
+        price: 10.99,
+        stockQuantity: 2,
+        images: [{ id: 'img123', isDefault: true, mimeType: 'image/jpeg' }],
+      });
+
+      await updateCart(req, res, next);
+      expect(next).toHaveBeenCalledWith(expect.any(Error));
+      expect(mockTransaction.rollback).toHaveBeenCalled();
+    });
+
+    test('should handle guest users with session ID', async () => {
+      req.user = null;
+      await updateCart(req, res, next);
+      expect(Cart.findOne).toHaveBeenCalledWith({
+        where: {
+          sessionId: 'session123',
+          status: CART_STATUS.ACTIVE,
+        },
+        transaction: mockTransaction,
+      });
+    });
+  });
 });

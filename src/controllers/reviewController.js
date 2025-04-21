@@ -4,46 +4,6 @@ import { HTTP_STATUS_CODES, ERROR_MESSAGES, ORDER_STATUS } from '../constants/co
 import { Op } from 'sequelize';
 import sequelize from '../config/database.js';
 
-// Helper function to check if user has purchased a product
-
-// const hasUserPurchasedProduct = async (userId, productId) => {
-//   console.log('Checking if user', userId, 'has purchased product', productId);
-
-//   // Use all statuses that indicate the product was successfully received by the customer
-//   const completedStatuses = [
-//     ORDER_STATUS.DELIVERED,
-//     ORDER_STATUS.ACCEPTED,
-//     ORDER_STATUS.SHIPPED, // Including shipped for testing purposes
-//   ];
-
-//   console.log('Using completed order statuses:', completedStatuses);
-
-//   try {
-//     const orders = await Order.findAll({
-//       where: {
-//         userId,
-//         status: { [Op.in]: completedStatuses },
-//       },
-//       include: [
-//         {
-//           model: OrderItem,
-//           as: 'items',
-//           where: { productId },
-//           required: true,
-//         },
-//       ],
-//     });
-
-//     console.log('Found', orders.length, 'orders with this product');
-//     return orders.length > 0;
-//   } catch (error) {
-//     console.error('Error in hasUserPurchasedProduct:', error);
-//     // For debugging purposes, return true to bypass this check
-//     // In production, you should throw the error or return false
-//     return true; // Temporarily bypass for testing
-//   }
-// };
-
 const hasUserPurchasedProduct = async (userId, productId) => {
   console.log('Checking if user', userId, 'has purchased product', productId);
 
