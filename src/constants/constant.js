@@ -320,7 +320,7 @@ export const ERROR_TYPES = {
 };
 
 export const SHIPPING_FEES = {
-  [SHIPPING_METHODS.STANDARD]: 70.0, // £70 for standard shipping
+  [SHIPPING_METHODS.STANDARD]: 30.0, // £30 for standard shipping
   [SHIPPING_METHODS.EXPRESS]: 120.0, // £120 for express shipping
   [SHIPPING_METHODS.FREE_SHIPPING]: 0.0, // £0 for free shipping
 };
