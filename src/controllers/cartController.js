@@ -51,169 +51,6 @@ async function getCartItems(cartId) {
   }
 }
 
-// //new getCart with proper image handling
-// export const getCart = async (req, res, next) => {
-//   try {
-//     let cart;
-//     const cartIdFromParam = req.params.cartId;
-
-//     if (req.user && req.user.id) {
-//       console.log('GetCart - Authenticated user:', req.user.id);
-//       if (cartIdFromParam) {
-//         cart = await Cart.findOne({
-//           where: { id: cartIdFromParam, userId: req.user.id, status: CART_STATUS.ACTIVE },
-//         });
-//         if (!cart) throw new Error('Cart not found or inactive');
-//         console.log('GetCart - Using explicit cartId from param:', cartIdFromParam);
-//       } else {
-//         const activeCarts = await Cart.findAll({
-//           where: { userId: req.user.id, status: CART_STATUS.ACTIVE },
-//           order: [['createdAt', 'ASC']],
-//         });
-//         cart = activeCarts.length
-//           ? activeCarts[0]
-//           : await Cart.create({
-//               userId: req.user.id,
-//               sessionId: null,
-//               status: CART_STATUS.ACTIVE,
-//               expiryDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-//             });
-//       }
-//     } else {
-//       const sessionId = req.session?.id || 'guest-session';
-//       if (cartIdFromParam) {
-//         cart = await Cart.findOne({
-//           where: { id: cartIdFromParam, sessionId, status: CART_STATUS.ACTIVE },
-//         });
-//         if (!cart) throw new Error('Cart not found or inactive');
-//       } else {
-//         const activeCarts = await Cart.findAll({
-//           where: { sessionId, status: CART_STATUS.ACTIVE },
-//           order: [['createdAt', 'ASC']],
-//         });
-//         cart = activeCarts.length
-//           ? activeCarts[0]
-//           : await Cart.create({
-//               userId: null,
-//               sessionId,
-//               status: CART_STATUS.ACTIVE,
-//               expiryDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-//             });
-//       }
-//     }
-
-//     const items = await CartItem.findAll({
-//       where: { cartId: cart.id },
-//       include: [
-//         {
-//           model: Product,
-//           as: 'product',
-//           include: [
-//             { model: ProductVariant, as: 'variants', required: false },
-//             {
-//               model: ProductImage,
-//               as: 'images',
-//               attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
-//               required: false,
-//               where: { isDefault: true },
-//             },
-//           ],
-//         },
-//       ],
-//     });
-
-//     const baseUrl = `${req.protocol}://${req.get('host')}`;
-//     const formattedItems = items.map((item) => {
-//       const product = item.product;
-//       const variant = item.variantId ? product.variants.find((v) => v.id === item.variantId) : null;
-
-//       // Get default image if available
-//       let imageUrl = null;
-//       if (product.images && product.images.length > 0) {
-//         const defaultImage = product.images.find((img) => img.isDefault) || product.images[0];
-//         imageUrl = `${baseUrl}/api/products/images/${defaultImage.id}`;
-//       }
-
-//       return {
-//         id: item.id,
-//         cartId: item.cartId,
-//         productId: item.productId,
-//         variantId: item.variantId,
-//         quantity: item.quantity,
-//         unitPrice: parseFloat(item.unitPrice || product.price),
-//         addedAt: item.addedAt,
-//         createdAt: item.createdAt,
-//         updatedAt: item.updatedAt,
-//         product: {
-//           id: product.id,
-//           name: product.name,
-//           slug: product.slug,
-//           description: product.description,
-//           price: parseFloat(product.price),
-//           discountPercentage: product.discountPercentage || 0,
-//           stockQuantity: product.stockQuantity,
-//           sku: product.sku,
-//           isActive: product.isActive,
-//           imageUrl: imageUrl, // Use this instead of the base64 data
-//           featuredImageUrl: imageUrl, // Use this instead of featuredImage
-//           createdAt: product.createdAt,
-//           updatedAt: product.updatedAt,
-//           variants: variant
-//             ? [
-//                 {
-//                   id: variant.id,
-//                   productId: variant.productId,
-//                   size: variant.size,
-//                   color: variant.color,
-//                   material: variant.material,
-//                   additionalAttributes: variant.additionalAttributes || null,
-//                   price: parseFloat(variant.price || product.price),
-//                   stockQuantity: null, // Not used, included for compatibility
-//                   sku: variant.sku,
-//                   createdAt: variant.createdAt,
-//                   updatedAt: variant.updatedAt,
-//                 },
-//               ]
-//             : [],
-//         },
-//       };
-//     });
-
-//     const subtotal = formattedItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
-//     const discount = 0;
-//     const shipping = 0;
-//     const tax = 0;
-//     const grandTotal = subtotal - discount + shipping + tax;
-
-//     const response = {
-//       cart: {
-//         id: cart.id,
-//         userId: cart.userId,
-//         sessionId: cart.sessionId,
-//         status: cart.status,
-//         expiryDate: cart.expiryDate,
-//       },
-//       items: formattedItems,
-//       summary: {
-//         subtotal: parseFloat(subtotal.toFixed(2)),
-//         discount: parseFloat(discount.toFixed(2)),
-//         shipping: parseFloat(shipping.toFixed(2)),
-//         tax: parseFloat(tax.toFixed(2)),
-//         grandTotal: parseFloat(grandTotal.toFixed(2)),
-//         itemCount: formattedItems.length,
-//       },
-//     };
-
-//     return ApiResponse.success(res, 'Cart retrieved successfully', response);
-//   } catch (error) {
-//     console.error('Error in getCart:', error.message, error.stack);
-//     next(error);
-//   }
-// };
-
-
-
-// Fixed getCart function that properly retrieves cart for authenticated users or guests and UUID Error
 export const getCart = async (req, res, next) => {
   try {
     let cart;
@@ -256,21 +93,24 @@ export const getCart = async (req, res, next) => {
           });
     }
 
-    // Fetch cart items with product and image details
-    const items = await CartItem.findAll({
+    // Improved query to fetch all cart items with their complete data
+    const cartItems = await CartItem.findAll({
       where: { cartId: cart.id },
       include: [
         {
           model: Product,
           as: 'product',
           include: [
-            { model: ProductVariant, as: 'variants', required: false },
+            { 
+              model: ProductVariant, 
+              as: 'variants', 
+              required: false 
+            },
             {
               model: ProductImage,
               as: 'images',
               attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
               required: false,
-              where: { isDefault: true },
             },
           ],
         },
@@ -279,14 +119,18 @@ export const getCart = async (req, res, next) => {
 
     // Format the cart items with proper image URLs
     const baseUrl = `${req.protocol}://${req.get('host')}`;
-    const formattedItems = items.map((item) => {
+    const formattedItems = cartItems.map((item) => {
       const product = item.product;
-      const variant = item.variantId ? product.variants.find((v) => v.id === item.variantId) : null;
+      
+      // Find the matching variant if there is one
+      const variant = item.variantId && product.variants && product.variants.length > 0
+        ? product.variants.find(v => v.id === item.variantId)
+        : null;
 
       // Get default image if available
       let imageUrl = null;
       if (product.images && product.images.length > 0) {
-        const defaultImage = product.images.find((img) => img.isDefault) || product.images[0];
+        const defaultImage = product.images.find(img => img.isDefault) || product.images[0];
         imageUrl = `${baseUrl}/api/products/images/${defaultImage.id}`;
       }
 
@@ -296,7 +140,7 @@ export const getCart = async (req, res, next) => {
         productId: item.productId,
         variantId: item.variantId,
         quantity: item.quantity,
-        unitPrice: parseFloat(item.unitPrice || product.price),
+        unitPrice: parseFloat(item.unitPrice || (variant ? variant.price : product.price)),
         addedAt: item.addedAt,
         createdAt: item.createdAt,
         updatedAt: item.updatedAt,
@@ -310,8 +154,8 @@ export const getCart = async (req, res, next) => {
           stockQuantity: product.stockQuantity,
           sku: product.sku,
           isActive: product.isActive,
-          imageUrl: imageUrl, // Use this instead of the base64 data
-          featuredImageUrl: imageUrl, // Use this instead of featuredImage
+          imageUrl: imageUrl,
+          featuredImageUrl: imageUrl,
           createdAt: product.createdAt,
           updatedAt: product.updatedAt,
           variants: variant
@@ -324,7 +168,7 @@ export const getCart = async (req, res, next) => {
                   material: variant.material,
                   additionalAttributes: variant.additionalAttributes || null,
                   price: parseFloat(variant.price || product.price),
-                  stockQuantity: null, // Not used, included for compatibility
+                  stockQuantity: variant.stockQuantity || null,
                   sku: variant.sku,
                   createdAt: variant.createdAt,
                   updatedAt: variant.updatedAt,
@@ -350,6 +194,8 @@ export const getCart = async (req, res, next) => {
         sessionId: cart.sessionId,
         status: cart.status,
         expiryDate: cart.expiryDate,
+        createdAt: cart.createdAt,
+        updatedAt: cart.updatedAt,
       },
       items: formattedItems,
       summary: {
@@ -369,7 +215,6 @@ export const getCart = async (req, res, next) => {
   }
 };
 
-//new addToCart functionality with proper image handling
 export const addToCart = async (req, res, next) => {
   const { productId, variantId, quantity } = req.body;
   let t;
