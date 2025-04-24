@@ -2938,40 +2938,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  # Updated route definition for getCart in Swagger documentation
   /orders/cart:
     get:
       summary: Get cart details
+      description: Retrieves the current shopping cart for the user. For authenticated users, retrieves the user's cart. For guest users, creates or retrieves a cart based on session ID.
       tags:
         - Orders
       security:
         - bearerAuth: []
       responses:
         '200':
-          description: Cart retrieved
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiResponse'
-        '404':
-          description: Cart not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-    post:
-      summary: Add item to cart
-      description: Adds an item to the cart. Accessible to both authenticated users (using `userId`) and guest users (using `sessionId`). Guest users must ensure the session cookie is sent with the request to maintain cart continuity.
-      tags:
-        - Orders
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CartItemSchema'
-      responses:
-        '200':
-          description: Item added to cart
+          description: Cart retrieved successfully
           content:
             application/json:
               schema:
@@ -2982,7 +2960,9 @@ paths:
                       data:
                         type: object
                         properties:
-                          cartItems:
+                          cart:
+                            $ref: '#/components/schemas/Cart'
+                          items:
                             type: array
                             items:
                               $ref: '#/components/schemas/CartItem'
@@ -2992,72 +2972,28 @@ paths:
                               subtotal:
                                 type: number
                                 format: float
+                                description: Total price before discounts and fees
                               discount:
                                 type: number
                                 format: float
+                                description: Total discount amount
                               shipping:
                                 type: number
                                 format: float
+                                description: Shipping cost
                               tax:
                                 type: number
                                 format: float
+                                description: Tax amount
                               grandTotal:
                                 type: number
                                 format: float
+                                description: Final price including all discounts and fees
                               itemCount:
                                 type: integer
-        '400':
-          description: Validation error (e.g., invalid product ID, insufficient stock)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-    patch:
-      summary: Update cart
-      tags:
-        - Orders
-      security:
-        - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CartUpdateSchema'
-      responses:
-        '200':
-          description: Cart updated
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiResponse'
-        '400':
-          description: Validation error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-    delete:
-      summary: Remove item from cart
-      tags:
-        - Orders
-      security:
-        - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CartItemSchema'
-      responses:
-        '200':
-          description: Item removed from cart
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiResponse'
-        '400':
-          description: Validation error
+                                description: Total number of items in the cart
+        '500':
+          description: Server error
           content:
             application/json:
               schema:
