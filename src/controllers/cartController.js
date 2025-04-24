@@ -368,6 +368,7 @@ export const getCart = async (req, res, next) => {
     next(error);
   }
 };
+
 //new addToCart functionality with proper image handling
 export const addToCart = async (req, res, next) => {
   const { productId, variantId, quantity } = req.body;

@@ -21,8 +21,7 @@ import Joi from 'joi';
 const router = express.Router();
 
 // Routes that support both authenticated users and guests
-router.get('/cart/:cartId', optionalAuthenticateToken, getCart);
-
+router.get('/cart', optionalAuthenticateToken, getCart); // Updated route without cartId parameter
 router.post('/cart', optionalAuthenticateToken, validateRequest(cartItemSchema), addToCart);
 router.post('/cart/checkout', optionalAuthenticateToken, checkout);
 
