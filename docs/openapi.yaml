@@ -1076,7 +1076,7 @@ paths:
                 - email
                 - password
                 - firstName
-                - lastName
+                - lastName   
                 - phone
       responses:
         '201':
@@ -2938,7 +2938,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  # Updated route definition for getCart in Swagger documentation
+ 
   /orders/cart:
     get:
       summary: Get cart details
@@ -3086,6 +3086,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  
   /admin/dashboard:
     get:
       summary: Get admin dashboard statistics

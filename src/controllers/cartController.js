@@ -51,6 +51,170 @@ async function getCartItems(cartId) {
   }
 }
 
+// export const getCart = async (req, res, next) => {
+//   try {
+//     let cart;
+
+//     // Check if the user is authenticated
+//     if (req.user && req.user.id) {
+//       console.log('GetCart - Authenticated user:', req.user.id);
+      
+//       // Find or create a cart for the authenticated user
+//       const activeCarts = await Cart.findAll({
+//         where: { userId: req.user.id, status: CART_STATUS.ACTIVE },
+//         order: [['createdAt', 'ASC']],
+//       });
+      
+//       cart = activeCarts.length
+//         ? activeCarts[0]
+//         : await Cart.create({
+//             userId: req.user.id,
+//             sessionId: null,
+//             status: CART_STATUS.ACTIVE,
+//             expiryDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+//           });
+//     } else {
+//       // Handle guest users with session
+//       const sessionId = req.session?.id || 'guest-session';
+//       console.log('GetCart - Guest user with session:', sessionId);
+      
+//       const activeCarts = await Cart.findAll({
+//         where: { sessionId, status: CART_STATUS.ACTIVE },
+//         order: [['createdAt', 'ASC']],
+//       });
+      
+//       cart = activeCarts.length
+//         ? activeCarts[0]
+//         : await Cart.create({
+//             userId: null,
+//             sessionId,
+//             status: CART_STATUS.ACTIVE,
+//             expiryDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+//           });
+//     }
+
+//     // Improved query to fetch all cart items with their complete data
+//     const cartItems = await CartItem.findAll({
+//       where: { cartId: cart.id },
+//       include: [
+//         {
+//           model: Product,
+//           as: 'product',
+//           include: [
+//             { 
+//               model: ProductVariant, 
+//               as: 'variants', 
+//               required: false 
+//             },
+//             {
+//               model: ProductImage,
+//               as: 'images',
+//               attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
+//               required: false,
+//             },
+//           ],
+//         },
+//       ],
+//     });
+
+//     // Format the cart items with proper image URLs
+//     const baseUrl = `${req.protocol}://${req.get('host')}`;
+//     const formattedItems = cartItems.map((item) => {
+//       const product = item.product;
+      
+//       // Find the matching variant if there is one
+//       const variant = item.variantId && product.variants && product.variants.length > 0
+//         ? product.variants.find(v => v.id === item.variantId)
+//         : null;
+
+//       // Get default image if available
+//       let imageUrl = null;
+//       if (product.images && product.images.length > 0) {
+//         const defaultImage = product.images.find(img => img.isDefault) || product.images[0];
+//         imageUrl = `${baseUrl}/api/products/images/${defaultImage.id}`;
+//       }
+
+//       return {
+//         id: item.id,
+//         cartId: item.cartId,
+//         productId: item.productId,
+//         variantId: item.variantId,
+//         quantity: item.quantity,
+//         unitPrice: parseFloat(item.unitPrice || (variant ? variant.price : product.price)),
+//         addedAt: item.addedAt,
+//         createdAt: item.createdAt,
+//         updatedAt: item.updatedAt,
+//         product: {
+//           id: product.id,
+//           name: product.name,
+//           slug: product.slug,
+//           description: product.description,
+//           price: parseFloat(product.price),
+//           discountPercentage: product.discountPercentage || 0,
+//           stockQuantity: product.stockQuantity,
+//           sku: product.sku,
+//           isActive: product.isActive,
+//           imageUrl: imageUrl,
+//           featuredImageUrl: imageUrl,
+//           createdAt: product.createdAt,
+//           updatedAt: product.updatedAt,
+//           variants: variant
+//             ? [
+//                 {
+//                   id: variant.id,
+//                   productId: variant.productId,
+//                   size: variant.size,
+//                   color: variant.color,
+//                   material: variant.material,
+//                   additionalAttributes: variant.additionalAttributes || null,
+//                   price: parseFloat(variant.price || product.price),
+//                   stockQuantity: variant.stockQuantity || null,
+//                   sku: variant.sku,
+//                   createdAt: variant.createdAt,
+//                   updatedAt: variant.updatedAt,
+//                 },
+//               ]
+//             : [],
+//         },
+//       };
+//     });
+
+//     // Calculate cart summary
+//     const subtotal = formattedItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+//     const discount = 0;
+//     const shipping = 0;
+//     const tax = 0;
+//     const grandTotal = subtotal - discount + shipping + tax;
+
+//     // Prepare response
+//     const response = {
+//       cart: {
+//         id: cart.id,
+//         userId: cart.userId,
+//         sessionId: cart.sessionId,
+//         status: cart.status,
+//         expiryDate: cart.expiryDate,
+//         createdAt: cart.createdAt,
+//         updatedAt: cart.updatedAt,
+//       },
+//       items: formattedItems,
+//       summary: {
+//         subtotal: parseFloat(subtotal.toFixed(2)),
+//         discount: parseFloat(discount.toFixed(2)),
+//         shipping: parseFloat(shipping.toFixed(2)),
+//         tax: parseFloat(tax.toFixed(2)),
+//         grandTotal: parseFloat(grandTotal.toFixed(2)),
+//         itemCount: formattedItems.length,
+//       },
+//     };
+
+//     return ApiResponse.success(res, 'Cart retrieved successfully', response);
+//   } catch (error) {
+//     console.error('Error in getCart:', error.message, error.stack);
+//     next(error);
+//   }
+// };
+
 export const getCart = async (req, res, next) => {
   try {
     let cart;
@@ -93,6 +257,8 @@ export const getCart = async (req, res, next) => {
           });
     }
 
+    console.log(`Cart found/created with ID: ${cart.id}, UserId: ${cart.userId}, SessionId: ${cart.sessionId}`);
+
     // Improved query to fetch all cart items with their complete data
     const cartItems = await CartItem.findAll({
       where: { cartId: cart.id },
@@ -117,9 +283,17 @@ export const getCart = async (req, res, next) => {
       ],
     });
 
+    console.log(`Found ${cartItems.length} items in cart ${cart.id}`);
+
     // Format the cart items with proper image URLs
     const baseUrl = `${req.protocol}://${req.get('host')}`;
     const formattedItems = cartItems.map((item) => {
+      // Skip if product is null (shouldn't happen, but just in case)
+      if (!item.product) {
+        console.warn(`CartItem ${item.id} has no associated product`);
+        return null;
+      }
+
       const product = item.product;
       
       // Find the matching variant if there is one
@@ -177,7 +351,7 @@ export const getCart = async (req, res, next) => {
             : [],
         },
       };
-    });
+    }).filter(Boolean); // Remove any null items
 
     // Calculate cart summary
     const subtotal = formattedItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
