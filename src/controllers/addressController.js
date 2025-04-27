@@ -3,9 +3,9 @@ import ApiResponse from '../utils/ApiResponse.js';
 import { HTTP_STATUS_CODES, ERROR_MESSAGES } from '../constants/constant.js';
 import sequelize from '../config/database.js';
 
-// Create a new address
+
 export const createAddress = async (req, res, next) => {
-  const { firstName, lastName, streetAddress, city, postCode, country, phone, isDefault } =
+  const { firstName, lastName, streetAddress, city, postCode, country, phone, email, isDefault } =
     req.body;
 
   const t = await sequelize.transaction();
@@ -32,7 +32,7 @@ export const createAddress = async (req, res, next) => {
         postCode,
         country,
         phone,
-        email: req.user.email,
+        email: email || req.user.email, // Use the provided email or fall back to user's email
         isDefault: isDefault || false,
       },
       { transaction: t },
@@ -50,6 +50,8 @@ export const createAddress = async (req, res, next) => {
     next(error);
   }
 };
+
+
 
 // Get all addresses for a user
 export const getAddresses = async (req, res, next) => {
