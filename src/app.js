@@ -23,16 +23,38 @@ const app = express();
 
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
-app.use(helmet());
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' }
+}));
 app.use(express.json());
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
+
+// Updated CORS configuration
+const allowedOrigins = [
+  'https://omorix-test.vercel.app',
+  'http://localhost:3000', 
+  'http://localhost:5173',
+  'http://localhost:5174', 
+  '*' // This is a fallback and less secure option
+];
+
 app.use(
   cors({
-    origin: '*',
+    origin: function (origin, callback) {
+      // Allow requests with no origin (like mobile apps or curl requests)
+      if (!origin) return callback(null, true);
+      
+      if (allowedOrigins.indexOf(origin) !== -1 || allowedOrigins.indexOf('*') !== -1) {
+        callback(null, true);
+      } else {
+        callback(new Error('Not allowed by CORS'));
+      }
+    },
     methods: 'GET,POST,PUT,DELETE,PATCH,OPTIONS',
     allowedHeaders: 'Content-Type, Authorization',
     credentials: true,
+    exposedHeaders: ['Content-Disposition']
   }),
 );
 
@@ -45,24 +67,38 @@ app.use(
   }),
 );
 
-// app.use('/api/products/images', (req, res, next) => {
-//   res.header('Access-Control-Allow-Origin', '*'); // Allow all origins for product images
-//   next();
-// });
+// Set specific headers for image routes
+app.use('/api/products/images', (req, res, next) => {
+  res.set({
+    'Access-Control-Allow-Origin': '*',
+    'Cross-Origin-Resource-Policy': 'cross-origin'
+  });
+  next();
+});
 
-// app.use('/api/category/images', (req, res, next) => {
-//   res.header('Access-Control-Allow-Origin', '*'); // Allow all origins for caetgory images
-//   next();
-// });
+app.use('/api/category/images', (req, res, next) => {
+  res.set({
+    'Access-Control-Allow-Origin': '*',
+    'Cross-Origin-Resource-Policy': 'cross-origin'
+  });
+  next();
+});
 
+// Handle all image paths with IDs
 app.use('/api/products/images/:imageId', (req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*'); // Allow all origins for product images
+  res.set({
+    'Access-Control-Allow-Origin': '*',
+    'Cross-Origin-Resource-Policy': 'cross-origin'
+  });
   next();
 });
 
 //categories
 app.use('/products/category/:id', (req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*'); // Allow all origins for product images
+  res.set({
+    'Access-Control-Allow-Origin': '*',
+    'Cross-Origin-Resource-Policy': 'cross-origin'
+  });
   next();
 });
 
