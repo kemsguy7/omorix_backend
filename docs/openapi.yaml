@@ -594,7 +594,7 @@ components:
         updatedAt:
           type: string
           format: date-time
-    Order:
+    OrderSchema:
       type: object
       properties:
         id:
@@ -613,23 +613,23 @@ components:
         totalAmount:
           type: number
           format: float
-          description: Total order amount in GBP
-          subtotal:
-            type: number
-            format: float
-            description: Subtotal in GBP
-          tax:
-            type: number
-            format: float
-            description: Tax amount in GBP
-          deliveryFee:
-            type: number
-            format: float
-            description: Delivery fee in GBP
-          discount:
-            type: number
-            format: float
-            description: Discount amount in GBP
+          description: Total order amount
+        subtotal:
+          type: number
+          format: float
+          description: Subtotal before tax and shipping
+        tax:
+          type: number
+          format: float
+          description: Tax amount (always 0.00)
+        deliveryFee:
+          type: number
+          format: float
+          description: Delivery fee
+        discount:
+          type: number
+          format: float
+          description: Discount amount
         firstName:
           type: string
         lastName:
@@ -672,7 +672,7 @@ components:
         updatedAt:
           type: string
           format: date-time
-    Cart:
+    CartSchema:
       type: object
       properties:
         id:
@@ -682,11 +682,11 @@ components:
           type: string
           format: uuid
           nullable: true
-          description: Nullable for guest carts
+          description: Nullable for guest carts - will be null for non-authenticated users
         sessionId:
           type: string
           nullable: true
-          description: Used to identify guest carts
+          description: Used to identify guest carts - will be populated for non-authenticated users
         status:
           type: string
           enum: [active, converted]
@@ -700,6 +700,32 @@ components:
         updatedAt:
           type: string
           format: date-time
+    CartSummarySchema:
+      type: object
+      properties:
+        subtotal:
+          type: number
+          format: float
+          description: Total price before discounts and fees
+        discount:
+          type: number
+          format: float
+          description: Total discount amount
+        shipping:
+          type: number
+          format: float
+          description: Shipping cost
+        tax:
+          type: number
+          format: float
+          description: Tax amount (always 0.00)
+        grandTotal:
+          type: number
+          format: float
+          description: Final price including all discounts and fees
+        itemCount:
+          type: integer
+          description: Total number of items in the cart
     CartItem:
       type: object
       properties:
@@ -796,10 +822,6 @@ components:
           type: string
           enum: [standard, express, free_shipping]
           nullable: true
-        taxRate:
-          type: number
-          format: float
-          nullable: true
       required:
         - firstName
         - lastName
@@ -869,23 +891,23 @@ components:
             subtotal:
               type: number
               format: float
-              description: Amount in GBP
+              description: Amount before tax and shipping
             discount:
               type: number
               format: float
-              description: Amount in GBP
+              description: Discount amount
             deliveryFee:
               type: number
               format: float
-              description: Amount in GBP
+              description: Shipping fee
             tax:
               type: number
               format: float
-              description: Amount in GBP
+              description: Tax amount (always 0.00)
             totalAmount:
               type: number
               format: float
-              description: Amount in GBP
+              description: Total amount charged
     PayPalCaptureResponse:
       type: object
       properties:
@@ -2938,15 +2960,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
- 
   /orders/cart:
     get:
       summary: Get cart details
-      description: Retrieves the current shopping cart for the user. For authenticated users, retrieves the user's cart. For guest users, creates or retrieves a cart based on session ID.
+      description: |
+        Retrieves the current shopping cart for the user. 
+        
+        For authenticated users, retrieves the user's cart based on userId.
+        
+        For guest users, creates or retrieves a cart based on session ID. A session cookie is set to maintain
+        cart continuity across requests. The cookie has a 7-day expiry.
       tags:
         - Orders
-      security:
-        - bearerAuth: []
       responses:
         '200':
           description: Cart retrieved successfully
@@ -2967,31 +2992,204 @@ paths:
                             items:
                               $ref: '#/components/schemas/CartItem'
                           summary:
-                            type: object
-                            properties:
-                              subtotal:
-                                type: number
-                                format: float
-                                description: Total price before discounts and fees
-                              discount:
-                                type: number
-                                format: float
-                                description: Total discount amount
-                              shipping:
-                                type: number
-                                format: float
-                                description: Shipping cost
-                              tax:
-                                type: number
-                                format: float
-                                description: Tax amount
-                              grandTotal:
-                                type: number
-                                format: float
-                                description: Final price including all discounts and fees
-                              itemCount:
-                                type: integer
-                                description: Total number of items in the cart
+                            $ref: '#/components/schemas/CartSummarySchema'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: Add item to cart
+      description: |
+        Adds a product to the user's cart. Creates a new cart if one doesn't exist.
+        
+        For authenticated users, adds to their user-associated cart.
+        For guest users, adds to a session-based cart. A session cookie is set if one doesn't exist.
+      tags:
+        - Orders
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                productId:
+                  type: string
+                  format: uuid
+                  description: ID of the product to add
+                variantId:
+                  type: string
+                  format: uuid
+                  description: ID of the product variant (optional)
+                  nullable: true
+                quantity:
+                  type: integer
+                  minimum: 1
+                  description: Quantity to add
+              required:
+                - productId
+                - quantity
+      responses:
+        '200':
+          description: Item added to cart successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          cartItems:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/CartItem'
+                          summary:
+                            $ref: '#/components/schemas/CartSummarySchema'
+        '400':
+          description: Invalid request (e.g., insufficient stock, invalid product)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    patch:
+      summary: Update cart items
+      description: |
+        Updates quantities of multiple items in the cart or adds new items.
+        
+        For authenticated users, updates their user-associated cart.
+        For guest users, updates their session-based cart. A session cookie is required.
+      tags:
+        - Orders
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                items:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      productId:
+                        type: string
+                        format: uuid
+                        description: ID of the product
+                      variantId:
+                        type: string
+                        format: uuid
+                        description: ID of the product variant (optional)
+                        nullable: true
+                      quantity:
+                        type: integer
+                        minimum: 1
+                        description: New quantity for the item
+                    required:
+                      - productId
+                      - quantity
+              required:
+                - items
+      responses:
+        '200':
+          description: Cart updated successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          cartItems:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/CartItem'
+                          summary:
+                            $ref: '#/components/schemas/CartSummarySchema'
+        '400':
+          description: Invalid request (e.g., insufficient stock, cart not found)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: Remove item from cart
+      description: |
+        Removes a specific item from the user's cart.
+        
+        For authenticated users, removes from their user-associated cart.
+        For guest users, removes from their session-based cart. A session cookie is required.
+      tags:
+        - Orders
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                productId:
+                  type: string
+                  format: uuid
+                  description: ID of the product to remove
+                variantId:
+                  type: string
+                  format: uuid
+                  description: ID of the product variant (optional)
+                  nullable: true
+              required:
+                - productId
+      responses:
+        '200':
+          description: Item removed from cart successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          cartItems:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/CartItem'
+                          summary:
+                            $ref: '#/components/schemas/CartSummarySchema'
+        '400':
+          description: Invalid request (e.g., item not found in cart)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Cart or cart item not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           description: Server error
           content:
@@ -3059,7 +3257,13 @@ paths:
   /orders/cart/checkout:
     post:
       summary: Checkout cart
-      description: Processes the cart to create an order. Accessible to both authenticated users (using `userId`) and guest users (using `sessionId`). Guest users must provide an email and ensure the session cookie is sent with the request to maintain cart continuity.
+      description: |
+        Processes the cart to create an order. 
+        
+        Accessible to both authenticated users (using `userId`) and guest users (using `sessionId`). 
+        Guest users must provide an email and ensure the session cookie is sent with the request to maintain cart continuity.
+        
+        No tax is calculated or applied to orders - all tax values will be 0.00.
       tags:
         - Orders
       requestBody:
@@ -3086,7 +3290,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  
   /admin/dashboard:
     get:
       summary: Get admin dashboard statistics
@@ -3569,7 +3772,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-
   /admin/sales/stats:
     get:
       summary: Get sales statistics
@@ -3639,7 +3841,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-
   /admin/products/stats:
     get:
       summary: Get product statistics
@@ -3702,7 +3903,11 @@ paths:
   /payments/paypal/create/{orderId}:
     post:
       summary: Create a PayPal order for an existing order
-      description: Creates a PayPal order for payment processing and returns the approval URL to redirect the user to PayPal. Accessible to both authenticated and guest users who have the order ID.
+      description: |
+        Creates a PayPal order for payment processing and returns the approval URL to redirect the user to PayPal. 
+        Accessible to both authenticated and guest users who have the order ID.
+        
+        No tax is included in the PayPal order - tax will always be 0.00.
       tags:
         - Payments
       parameters:
