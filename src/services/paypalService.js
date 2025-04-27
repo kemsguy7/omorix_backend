@@ -147,8 +147,8 @@ export async function createPayPalOrder(orderData) {
         landing_page: 'BILLING',
         shipping_preference: 'SET_PROVIDED_ADDRESS',
         user_action: 'PAY_NOW',
-        return_url: `${process.env.FRONTEND_URL || 'http://localhost:5173'}/order-completed`,
-        cancel_url: `${process.env.FRONTEND_URL || 'http://localhost:5173'}/checkout/cancel`,
+        return_url: `${process.env.FRONTEND_URL || 'https://omorix-test.vercel.app'}/order-completed`,
+        cancel_url: `${process.env.FRONTEND_URL || 'https://omorix-test.vercel.app'}/checkout/cancel`,
       },
     };
 
