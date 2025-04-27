@@ -802,7 +802,7 @@ export const removeFromCart = async (req, res, next) => {
   }
 };
 
-// Improved checkout function with no tax calculation
+// Improved checkout function with no tax calculation and fixed ProductImage query
 export const checkout = async (req, res, next) => {
   const {
     firstName,
@@ -901,7 +901,7 @@ export const checkout = async (req, res, next) => {
           {
             model: ProductImage,
             as: 'images',
-            attributes: ['id', 'url', 'isDefault'],
+            attributes: ['id', 'isDefault'], // Removed 'url' attribute which doesn't exist
             where: { isDefault: true },
             required: false,
             limit: 1,
