@@ -22,7 +22,8 @@ import {
 } from '../constants/constant.js';
 import { sendOrderConfirmationEmail } from '../services/emailService.js';
 
-// Helper function to fetch cart items (unchanged except logging)
+
+// Corrected getCartItems helper function
 async function getCartItems(cartId) {
   try {
     const items = await CartItem.findAll({
@@ -37,13 +38,21 @@ async function getCartItems(cartId) {
               as: 'variants',
               required: false,
             },
+            {
+              model: ProductImage,
+              as: 'images',
+              attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
+              required: false,
+            }
           ],
         },
       ],
     });
+    
     if (!items.length) {
       console.warn(`No items found for cartId: ${cartId}`);
     }
+    
     return items;
   } catch (error) {
     console.error('Error in getCartItems:', error.message, error.stack);
@@ -51,11 +60,11 @@ async function getCartItems(cartId) {
   }
 }
 
-
+// Improved getCart function with sessionId consistency
 export const getCart = async (req, res, next) => {
   try {
     let cart;
-
+    
     // Check if the user is authenticated
     if (req.user && req.user.id) {
       console.log('GetCart - Authenticated user:', req.user.id);
@@ -76,7 +85,8 @@ export const getCart = async (req, res, next) => {
           });
     } else {
       // Handle guest users with session
-      const sessionId = req.session?.id || 'guest-session';
+      // Ensure we use the same sessionId consistently
+      const sessionId = req.session?.id || req.cookies?.sessionId || 'guest-session';
       console.log('GetCart - Guest user with session:', sessionId);
       
       const activeCarts = await Cart.findAll({
@@ -92,6 +102,14 @@ export const getCart = async (req, res, next) => {
             status: CART_STATUS.ACTIVE,
             expiryDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
           });
+          
+      // Set a cookie with the sessionId if it wasn't already there
+      if (!req.cookies?.sessionId) {
+        res.cookie('sessionId', sessionId, { 
+          maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+          httpOnly: true 
+        });
+      }
     }
 
     console.log(`Cart found/created with ID: ${cart.id}, UserId: ${cart.userId}, SessionId: ${cart.sessionId}`);
@@ -194,7 +212,7 @@ export const getCart = async (req, res, next) => {
     const subtotal = formattedItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
     const discount = 0;
     const shipping = 0;
-    const tax = 0;
+    const tax = 0; // No tax as requested
     const grandTotal = subtotal - discount + shipping + tax;
 
     // Prepare response
@@ -226,6 +244,8 @@ export const getCart = async (req, res, next) => {
   }
 };
 
+
+// Improved addToCart function with consistent sessionId handling
 export const addToCart = async (req, res, next) => {
   const { productId, variantId, quantity } = req.body;
   let t;
@@ -254,12 +274,15 @@ export const addToCart = async (req, res, next) => {
         );
       }
     } else {
-      const sessionId = req.session?.id || 'guest-session';
+      // Use the same sessionId approach for consistency
+      const sessionId = req.session?.id || req.cookies?.sessionId || 'guest-session';
+      
       cart = await Cart.findOne({
         where: { sessionId, status: CART_STATUS.ACTIVE },
         order: [['createdAt', 'ASC']],
         transaction: t,
       });
+      
       if (!cart) {
         cart = await Cart.create(
           {
@@ -270,6 +293,14 @@ export const addToCart = async (req, res, next) => {
           },
           { transaction: t },
         );
+      }
+      
+      // Set a cookie with the sessionId if it wasn't already there
+      if (!req.cookies?.sessionId) {
+        res.cookie('sessionId', sessionId, { 
+          maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+          httpOnly: true 
+        });
       }
     }
 
@@ -282,7 +313,6 @@ export const addToCart = async (req, res, next) => {
           attributes: ['id', 'isDefault', 'mimeType'],
           where: { isDefault: true },
           required: false,
-          limit: 1,
         },
       ],
     });
@@ -419,7 +449,7 @@ export const addToCart = async (req, res, next) => {
     );
     const discount = 0;
     const shipping = 0;
-    const tax = 0;
+    const tax = 0; // No tax as requested
     const grandTotal = subtotal - discount + shipping + tax;
 
     return ApiResponse.success(res, 'Item added to cart', {
@@ -440,6 +470,7 @@ export const addToCart = async (req, res, next) => {
   }
 };
 
+// Improved updateCart function with consistent sessionId handling
 export const updateCart = async (req, res, next) => {
   const { items } = req.body;
   const t = await sequelize.transaction();
@@ -453,12 +484,20 @@ export const updateCart = async (req, res, next) => {
         transaction: t,
       });
     } else {
-      // Guest user
-      const sessionId = req.session?.id || 'guest-session';
+      // Guest user with consistent sessionId handling
+      const sessionId = req.session?.id || req.cookies?.sessionId || 'guest-session';
       cart = await Cart.findOne({
         where: { sessionId, status: CART_STATUS.ACTIVE },
         transaction: t,
       });
+      
+      // Set a cookie with the sessionId if it wasn't already there
+      if (!req.cookies?.sessionId) {
+        res.cookie('sessionId', sessionId, { 
+          maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+          httpOnly: true 
+        });
+      }
     }
 
     if (!cart) {
@@ -603,7 +642,7 @@ export const updateCart = async (req, res, next) => {
     );
     const discount = 0;
     const shipping = 0;
-    const tax = 0;
+    const tax = 0; // No tax as requested
     const grandTotal = subtotal - discount + shipping + tax;
 
     return ApiResponse.success(res, 'Cart updated', {
@@ -624,25 +663,146 @@ export const updateCart = async (req, res, next) => {
   }
 };
 
+// Improved removeFromCart function with guest user support
 export const removeFromCart = async (req, res, next) => {
   const { productId, variantId } = req.body;
   try {
-    const cart = await Cart.findOne({ where: { userId: req.user.id, status: CART_STATUS.ACTIVE } });
+    let cart;
+
+    if (req.user && req.user.id) {
+      // Authenticated user
+      cart = await Cart.findOne({ 
+        where: { userId: req.user.id, status: CART_STATUS.ACTIVE } 
+      });
+    } else {
+      // Guest user with consistent sessionId handling
+      const sessionId = req.session?.id || req.cookies?.sessionId || 'guest-session';
+      cart = await Cart.findOne({ 
+        where: { sessionId, status: CART_STATUS.ACTIVE } 
+      });
+      
+      // Set a cookie with the sessionId if it wasn't already there
+      if (!req.cookies?.sessionId) {
+        res.cookie('sessionId', sessionId, { 
+          maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+          httpOnly: true 
+        });
+      }
+    }
+
     if (!cart) throw new Error(ERROR_MESSAGES.CART_NOT_FOUND);
 
     const item = await CartItem.findOne({
       where: { cartId: cart.id, productId, variantId: variantId || null },
     });
+    
     if (!item) throw new Error(ERROR_MESSAGES.CART_ITEM_NOT_FOUND);
 
     await item.destroy();
-    return ApiResponse.success(res, 'Item removed from cart', await getCartItems(cart.id));
+    
+    // Get updated cart items for response
+    const updatedItems = await CartItem.findAll({
+      where: { cartId: cart.id },
+      include: [
+        {
+          model: Product,
+          as: 'product',
+          include: [
+            { model: ProductVariant, as: 'variants', required: false },
+            {
+              model: ProductImage,
+              as: 'images',
+              attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
+              required: false,
+            },
+          ],
+        },
+      ],
+    });
+    
+    // Format and calculate summary
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const formattedItems = updatedItems.map((item) => {
+      const product = item.product;
+      const variant = item.variantId && product.variants && product.variants.length > 0
+        ? product.variants.find(v => v.id === item.variantId)
+        : null;
+
+      // Get default image if available
+      let imageUrl = null;
+      if (product.images && product.images.length > 0) {
+        const defaultImage = product.images.find(img => img.isDefault) || product.images[0];
+        imageUrl = `${baseUrl}/api/products/images/${defaultImage.id}`;
+      }
+
+      return {
+        id: item.id,
+        cartId: item.cartId,
+        productId: item.productId,
+        variantId: item.variantId,
+        quantity: item.quantity,
+        unitPrice: parseFloat(item.unitPrice),
+        addedAt: item.addedAt,
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+        product: {
+          id: product.id,
+          name: product.name,
+          slug: product.slug,
+          description: product.description,
+          price: parseFloat(product.price),
+          discountPercentage: product.discountPercentage || 0,
+          stockQuantity: product.stockQuantity,
+          sku: product.sku,
+          isActive: product.isActive,
+          imageUrl: imageUrl,
+          featuredImageUrl: imageUrl,
+          createdAt: product.createdAt,
+          updatedAt: product.updatedAt,
+          variants: variant
+            ? [
+                {
+                  id: variant.id,
+                  productId: variant.productId,
+                  size: variant.size,
+                  color: variant.color,
+                  material: variant.material,
+                  additionalAttributes: variant.additionalAttributes || null,
+                  price: parseFloat(variant.price || product.price),
+                  stockQuantity: variant.stockQuantity || null,
+                  sku: variant.sku,
+                  createdAt: variant.createdAt,
+                  updatedAt: variant.updatedAt,
+                },
+              ]
+            : [],
+        },
+      };
+    });
+    
+    const subtotal = formattedItems.reduce(
+      (sum, item) => sum + parseFloat(item.unitPrice) * item.quantity,
+      0,
+    );
+    
+    return ApiResponse.success(res, 'Item removed from cart', {
+      cartItems: formattedItems,
+      summary: {
+        subtotal: parseFloat(subtotal.toFixed(2)),
+        discount: 0,
+        shipping: 0,
+        tax: 0, // No tax as requested
+        grandTotal: subtotal,
+        itemCount: formattedItems.length,
+      },
+    });
   } catch (error) {
     console.error('Error in removeFromCart:', error.message, error.stack);
     next(error);
   }
 };
 
+// Improved checkout function with no tax calculation
 export const checkout = async (req, res, next) => {
   const {
     firstName,
@@ -655,7 +815,6 @@ export const checkout = async (req, res, next) => {
     country,
     paymentMethod: rawPaymentMethod,
     shippingMethod,
-    taxRate,
   } = req.body;
 
   const t = await sequelize.transaction();
@@ -675,6 +834,7 @@ export const checkout = async (req, res, next) => {
         where: { userId: req.user.id, status: CART_STATUS.ACTIVE },
         transaction: t,
       });
+      
       if (!cart) {
         cart = await Cart.create(
           {
@@ -685,14 +845,18 @@ export const checkout = async (req, res, next) => {
           { transaction: t },
         );
       }
+      
       const user = await User.findByPk(req.user.id, { attributes: ['email'], transaction: t });
       userEmail = user.email;
     } else {
-      const sessionId = req.session?.id || 'guest-session';
+      // Guest user with consistent sessionId handling
+      const sessionId = req.session?.id || req.cookies?.sessionId || 'guest-session';
+      
       cart = await Cart.findOne({
         where: { sessionId, status: CART_STATUS.ACTIVE },
         transaction: t,
       });
+      
       if (!cart) {
         cart = await Cart.create(
           {
@@ -703,20 +867,52 @@ export const checkout = async (req, res, next) => {
           { transaction: t },
         );
       }
+      
       if (!email) throw new Error('Email is required for guest checkout');
       userEmail = email;
+      
+      // Set a cookie with the sessionId if it wasn't already there
+      if (!req.cookies?.sessionId) {
+        res.cookie('sessionId', sessionId, { 
+          maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+          httpOnly: true 
+        });
+      }
     }
 
     if (!cart) throw new Error(ERROR_MESSAGES.CART_NOT_FOUND);
 
-    const items = await CartItem.findAll({ where: { cartId: cart.id }, transaction: t });
+    const items = await CartItem.findAll({ 
+      where: { cartId: cart.id }, 
+      transaction: t 
+    });
+    
     if (!items.length) throw new Error(ERROR_MESSAGES.CART_EMPTY);
+
+    console.log(`Found ${items.length} items in cart ${cart.id} for checkout.`);
 
     const productIds = items.map((item) => item.productId);
     const variantIds = items.map((item) => item.variantId).filter(Boolean);
+    
     const [products, variants] = await Promise.all([
-      Product.findAll({ where: { id: productIds }, transaction: t }),
-      ProductVariant.findAll({ where: { id: variantIds }, transaction: t }),
+      Product.findAll({ 
+        where: { id: productIds },
+        include: [
+          {
+            model: ProductImage,
+            as: 'images',
+            attributes: ['id', 'url', 'isDefault'],
+            where: { isDefault: true },
+            required: false,
+            limit: 1,
+          },
+        ],
+        transaction: t 
+      }),
+      ProductVariant.findAll({ 
+        where: { id: variantIds }, 
+        transaction: t 
+      }),
     ]);
 
     const productMap = new Map(products.map((product) => [product.id, product]));
@@ -724,17 +920,24 @@ export const checkout = async (req, res, next) => {
 
     let subtotal = 0;
     const orderItemsDetails = [];
+    
     for (const item of items) {
       const product = productMap.get(item.productId);
+      if (!product) {
+        throw new Error(`Product not found: ${item.productId}`);
+      }
+      
       const variant = item.variantId ? variantMap.get(item.variantId) : null;
-      if (!product || product.stockQuantity < item.quantity) {
-        throw new Error(`Insufficient stock for product ${product?.name || item.productId}`);
+      
+      if (product.stockQuantity < item.quantity) {
+        throw new Error(`Insufficient stock for product ${product.name} (available: ${product.stockQuantity})`);
       }
 
       const unitPrice = variant
         ? parseFloat(variant.price || product.price)
         : parseFloat(product.price);
-      if (isNaN(unitPrice)) throw new Error('Invalid price for product');
+        
+      if (isNaN(unitPrice)) throw new Error(`Invalid price for product ${product.name}`);
 
       subtotal += unitPrice * item.quantity;
       orderItemsDetails.push({
@@ -750,9 +953,12 @@ export const checkout = async (req, res, next) => {
         ? parseFloat(SHIPPING_FEES[shippingMethod])
         : 0.0;
     const discount = 0.0;
-    const tax = taxRate && taxRate > 0 ? subtotal * (taxRate / 100) : 0.0;
+    // No tax calculation as requested
+    const tax = 0.0;
     const totalAmount = subtotal - discount + deliveryFee + tax;
     const orderNumber = `ORD-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+
+    console.log(`Creating order with total: ${totalAmount.toFixed(2)}, tax: ${tax.toFixed(2)}`);
 
     const order = await Order.create(
       {
@@ -761,7 +967,7 @@ export const checkout = async (req, res, next) => {
         status: ORDER_STATUS.PENDING,
         totalAmount,
         subtotal,
-        tax,
+        tax, // Explicitly set to 0
         deliveryFee,
         discount,
         firstName,
@@ -786,6 +992,11 @@ export const checkout = async (req, res, next) => {
       const unitPrice = variant
         ? parseFloat(variant.price || product.price)
         : parseFloat(product.price);
+        
+      // Get product image
+      const productImage = product.images && product.images.length > 0 
+        ? product.images[0] 
+        : null;
 
       return {
         orderId: order.id,
@@ -797,7 +1008,7 @@ export const checkout = async (req, res, next) => {
         productSnapshot: {
           name: product.name,
           price: unitPrice,
-          image: product.images && product.images.length > 0 ? product.images[0].url : null,
+          imageId: productImage ? productImage.id : null,
           variant: variant ? { size: variant.size, color: variant.color } : null,
         },
       };
@@ -807,12 +1018,12 @@ export const checkout = async (req, res, next) => {
 
     // Update Product stock only
     await Promise.all(
-      items.map(({ productId, quantity }) =>
-        Product.update(
+      items.map(async ({ productId, quantity }) => {
+        await Product.update(
           { stockQuantity: sequelize.literal(`"stockQuantity" - ${quantity}`) },
           { where: { id: productId }, transaction: t },
-        ),
-      ),
+        );
+      }),
     );
 
     await Cart.update(
@@ -835,7 +1046,7 @@ export const checkout = async (req, res, next) => {
           orderNumber: orderWithItems.orderNumber,
           totalAmount: parseFloat(orderWithItems.totalAmount),
           subtotal: parseFloat(orderWithItems.subtotal),
-          tax: parseFloat(orderWithItems.tax || 0),
+          tax: 0.0, // Explicitly set to 0 for PayPal
           deliveryFee: parseFloat(orderWithItems.deliveryFee || 0),
           discount: parseFloat(orderWithItems.discount || 0),
           firstName: orderWithItems.firstName,
@@ -873,7 +1084,7 @@ export const checkout = async (req, res, next) => {
       subtotal: parseFloat(subtotal.toFixed(2)),
       discount: parseFloat(discount.toFixed(2)),
       deliveryFee: parseFloat(deliveryFee.toFixed(2)),
-      tax: parseFloat(tax.toFixed(2)),
+      tax: 0.0, // Always 0 tax in summary
       totalAmount: parseFloat(totalAmount.toFixed(2)),
       itemCount: items.length,
     };
