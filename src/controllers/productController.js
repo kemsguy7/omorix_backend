@@ -398,12 +398,15 @@ export const updateProduct = async (req, res, next) => {
   }
 };
 
-// Optimized product deletion
+// Modified product deletion with force delete option
 export const deleteProduct = async (req, res, next) => {
   const t = await sequelize.transaction();
   try {
+    const { id } = req.params;
+    const { force } = req.query; // Add query param to determine force delete
+    
     // First check if product exists without fetching all fields
-    const productExists = await Product.findByPk(req.params.id, { 
+    const productExists = await Product.findByPk(id, { 
       paranoid: false,
       attributes: ['id'] // Only get id
     });
@@ -412,17 +415,19 @@ export const deleteProduct = async (req, res, next) => {
       return ApiResponse.error(res, ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
     }
 
-    // Check if product has any related OrderItems (can't delete if it does)
-    const orderItems = await OrderItem.count({
-      where: { productId: productExists.id },
-    });
+    // Check if product has any related OrderItems (handle differently if force=true)
+    if (force !== 'true') {
+      const orderItems = await OrderItem.count({
+        where: { productId: productExists.id },
+      });
 
-    if (orderItems > 0) {
-      return ApiResponse.error(
-        res,
-        'Cannot delete product because it is referenced by order items. Consider archiving instead.',
-        HTTP_STATUS_CODES.CONFLICT,
-      );
+      if (orderItems > 0) {
+        return ApiResponse.error(
+          res,
+          'Cannot delete product because it is referenced by order items. Consider archiving instead or use force=true query parameter.',
+          HTTP_STATUS_CODES.CONFLICT,
+        );
+      }
     }
 
     // Delete associated records using optimized bulk operations
@@ -449,20 +454,43 @@ export const deleteProduct = async (req, res, next) => {
       })
     ]);
 
+    // If force=true, handle order items by setting productId to null
+    if (force === 'true') {
+      console.log(`Force deleting product: ${id}`);
+      await OrderItem.update(
+        { productId: null },
+        { 
+          where: { productId: productExists.id },
+          transaction: t 
+        }
+      );
+    }
+
     // Finally delete the product itself
     await Product.destroy({ 
       where: { id: productExists.id },
+      force: true, // Always use force: true to ignore paranoid mode
       transaction: t 
     });
 
     await t.commit();
     
     // Clear the cache for this product
-    productStatsCache.delete(productExists.id);
+    if (productStatsCache && productStatsCache.delete) {
+      productStatsCache.delete(productExists.id);
+    }
     
-    return ApiResponse.success(res, 'Product deleted', null, HTTP_STATUS_CODES.NO_CONTENT);
+    return ApiResponse.success(
+      res, 
+      force === 'true' 
+        ? 'Product forcefully deleted including all references' 
+        : 'Product deleted successfully', 
+      null, 
+      HTTP_STATUS_CODES.NO_CONTENT
+    );
   } catch (error) {
     await t.rollback();
+    console.error('Delete product error:', error);
     next(error);
   }
 };

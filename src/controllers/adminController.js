@@ -82,7 +82,6 @@ export const getCustomerDetails = async (req, res, next) => {
 };
 
 export const banCustomer = async (req, res, next) => {
-
     try {
         const customer = await Customer.findByPk(req.params.id, {
             include: [{ model: User, attributes: ['id', 'email', 'role', 'status'] }],
