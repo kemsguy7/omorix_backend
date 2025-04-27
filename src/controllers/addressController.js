@@ -3,7 +3,6 @@ import ApiResponse from '../utils/ApiResponse.js';
 import { HTTP_STATUS_CODES, ERROR_MESSAGES } from '../constants/constant.js';
 import sequelize from '../config/database.js';
 
-
 export const createAddress = async (req, res, next) => {
   const { firstName, lastName, streetAddress, city, postCode, country, phone, email, isDefault } =
     req.body;
@@ -50,8 +49,6 @@ export const createAddress = async (req, res, next) => {
     next(error);
   }
 };
-
-
 
 // Get all addresses for a user
 export const getAddresses = async (req, res, next) => {

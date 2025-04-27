@@ -55,13 +55,13 @@ export const createPaymentOrder = async (req, res, next) => {
       return ApiResponse.error(res, ERROR_MESSAGES.UNAUTHORIZED, HTTP_STATUS_CODES.FORBIDDEN);
     }
 
-    // Prepare the order for PayPal
+    // Prepare the order for PayPal with tax explicitly set to 0
     const orderData = {
       id: order.id,
       orderNumber: order.orderNumber,
       totalAmount: parseFloat(order.totalAmount),
       subtotal: parseFloat(order.subtotal),
-      tax: parseFloat(order.tax || 0),
+      tax: 0.0, // Explicitly set tax to 0
       deliveryFee: parseFloat(order.deliveryFee || order.shippingCost || 0),
       discount: parseFloat(order.discount || 0),
       firstName: order.firstName || order.shippingFirstName,
@@ -83,6 +83,7 @@ export const createPaymentOrder = async (req, res, next) => {
     // Update the order with the PayPal order ID
     await order.update({
       paypalOrderId: paypalOrder.id,
+      tax: 0.0, // Make sure we set tax to 0 in our database too
     });
 
     return ApiResponse.success(res, 'PayPal order created', {
@@ -169,6 +170,7 @@ export const capturePayment = async (req, res, next) => {
               orderDetails.purchase_units[0].payments.captures[0].seller_receivable_breakdown
                 ?.paypal_fee?.value || null,
             paidAt: new Date(),
+            tax: 0.0, // Make sure tax is set to 0
           },
           { transaction },
         );
@@ -231,6 +233,7 @@ export const capturePayment = async (req, res, next) => {
             captureData.purchase_units[0].payments.captures[0].seller_receivable_breakdown
               ?.paypal_fee?.value || null,
           paidAt: new Date(),
+          tax: 0.0, // Make sure tax is set to 0
         },
         { transaction },
       );
@@ -283,6 +286,7 @@ export const capturePayment = async (req, res, next) => {
                   orderDetails.purchase_units[0].payments.captures[0].seller_receivable_breakdown
                     ?.paypal_fee?.value || null,
                 paidAt: new Date(),
+                tax: 0.0, // Make sure tax is set to 0
               },
               { transaction },
             );
@@ -355,6 +359,7 @@ export const handlePayPalWebhook = async (req, res, next) => {
               status: ORDER_STATUS.PROCESSING,
               paymentStatus: PAYMENT_STATUS.PAID,
               paidAt: new Date(),
+              tax: 0.0, // Make sure tax is set to 0
             },
             { transaction },
           );
@@ -431,11 +436,17 @@ export const getPaymentStatus = async (req, res, next) => {
         'paymentStatus',
         'paypalOrderId',
         'paypalCaptureId',
+        'tax',
       ],
     });
 
     if (!order) {
       return ApiResponse.error(res, ERROR_MESSAGES.ORDER_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
+    }
+
+    // If the order has tax set, update it to be 0
+    if (order.tax !== 0) {
+      await order.update({ tax: 0.0 });
     }
 
     // If the order has a PayPal order ID, get the payment details
@@ -449,6 +460,7 @@ export const getPaymentStatus = async (req, res, next) => {
       orderNumber: order.orderNumber,
       status: order.status,
       paymentStatus: order.paymentStatus,
+      tax: 0.0, // Always report 0 tax to client
       paypalDetails: paypalDetails
         ? {
             id: paypalDetails.id,

@@ -18,9 +18,9 @@ const transformOrderImages = (req, order) => {
 
   transformedOrder.subtotal = parseFloat(transformedOrder.subtotal).toFixed(2);
   transformedOrder.totalAmount = parseFloat(transformedOrder.totalAmount).toFixed(2);
-  transformedOrder.tax = parseFloat(transformedOrder.tax).toFixed(2);
-  transformedOrder.shippingCost = parseFloat(transformedOrder.shippingCost).toFixed(2);
-  transformedOrder.discount = parseFloat(transformedOrder.discount).toFixed(2);
+  transformedOrder.tax = "0.00"; // Always set tax to 0.00 in string format
+  transformedOrder.shippingCost = parseFloat(transformedOrder.shippingCost || 0).toFixed(2);
+  transformedOrder.discount = parseFloat(transformedOrder.discount || 0).toFixed(2);
 
   transformedOrder.items = transformedOrder.items.map((item) => {
     if (item.productSnapshot && item.productSnapshot.imageId) {
@@ -48,6 +48,8 @@ const generateOrderNumber = () => {
     .padStart(3, '0');
   return `${prefix}-${timestamp}-${random}`;
 };
+
+
 export const placeOrder = async (req, res, next) => {
   const {
     items,
@@ -141,7 +143,7 @@ export const placeOrder = async (req, res, next) => {
     );
 
     // Calculate financials
-    const tax = 0.0; // Add tax logic if needed
+    const tax = 0.0; // No tax as requested
     const shippingCost = shippingMethod === SHIPPING_METHODS.FREE_SHIPPING ? 0.0 : 10.0;
     const discount = 0.0;
     const totalAmount = parseFloat((subtotal + tax + shippingCost - discount).toFixed(2));
@@ -154,7 +156,7 @@ export const placeOrder = async (req, res, next) => {
         status: ORDER_STATUS.PENDING,
         totalAmount: totalAmount.toFixed(2),
         subtotal: subtotal.toFixed(2),
-        tax: tax.toFixed(2),
+        tax: tax.toFixed(2), // Set tax to 0
         shippingCost: shippingCost.toFixed(2),
         discount: discount.toFixed(2),
         shippingFirstName,
@@ -224,58 +226,6 @@ export const placeOrder = async (req, res, next) => {
   }
 };
 
-// export const getOrderDetails = async (req, res, next) => {
-//   try {
-//     const order = await Order.findOne({
-//       where: { id: req.params.orderId, userId: req.user.id },
-//       include: [{ model: OrderItem, as: 'items' }],
-//     });
-//     if (!order) {
-//       return ApiResponse.error(res, ERROR_MESSAGES.ORDER_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
-//     }
-//     return ApiResponse.success(res, 'Order details retrieved', order);
-//   } catch (error) {
-//     next(error);
-//   }
-// };
-
-// Updated getOrderDetails to include product images
-// export const getOrderDetails = async (req, res, next) => {
-//   try {
-//     const order = await Order.findOne({
-//       where: { id: req.params.orderId, userId: req.user.id },
-//       include: [
-//         {
-//           model: OrderItem,
-//           as: 'items',
-//           include: [
-//             {
-//               model: ProductImage,
-//               as: 'productImage',
-//               attributes: ['id', 'isDefault', 'mimeType'],
-//               where: { isDefault: true },
-//               required: false,
-//               limit: 1,
-//             },
-//           ],
-//         },
-//       ],
-//     });
-
-//     if (!order) {
-//       return ApiResponse.error(res, ERROR_MESSAGES.ORDER_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
-//     }
-
-//     // Transform the order to include image URLs
-//     const transformedOrder = transformOrderImages(req, order);
-
-//     return ApiResponse.success(res, 'Order details retrieved', transformedOrder);
-//   } catch (error) {
-//     next(error);
-//   }
-// };
-
-// Updated getOrderDetails to include product images
 export const getOrderDetails = async (req, res, next) => {
   try {
     const order = await Order.findOne({
