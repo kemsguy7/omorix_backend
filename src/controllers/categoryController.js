@@ -4,6 +4,10 @@ import { HTTP_STATUS_CODES, ERROR_MESSAGES } from '../constants/constant.js';
 import { Op } from 'sequelize';
 import slugify from 'slugify';
 
+// Cache for category hierarchy to avoid repeated database queries
+const categoryCache = new Map();
+const CACHE_TTL = 10 * 60 * 1000; // 10 minutes in milliseconds
+
 // Helper function to transform category data for API responses
 const transformCategoryData = (category, req) => {
   if (!category) return null;
@@ -32,42 +36,69 @@ const transformCategoryData = (category, req) => {
   return categoryJSON;
 };
 
+// Helper function to get cached category data or fetch it
+const getCachedCategoryHierarchy = async (activeOnly = true) => {
+  const cacheKey = `hierarchy_${activeOnly}`;
+  const cached = categoryCache.get(cacheKey);
+  
+  if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
+    return cached.data;
+  }
+  
+  // Cache miss - fetch from database
+  const where = { parentId: null };
+  if (activeOnly) {
+    where.isActive = true;
+  }
+  
+  // Get main categories (where parentId is null)
+  const mainCategories = await Category.findAll({
+    where,
+    order: [['displayOrder', 'ASC']],
+    paranoid: false,
+  });
+
+  // For each main category, fetch its complete hierarchy
+  const categoriesWithHierarchy = await Promise.all(
+    mainCategories.map(async (mainCategory) => {
+      const categoryWithSubcategories = await Category.findByPk(mainCategory.id, {
+        include: [
+          {
+            model: Category,
+            as: 'subcategories',
+            paranoid: false,
+            where: activeOnly ? { isActive: true } : {},
+            include: [
+              {
+                model: Category,
+                as: 'subcategories',
+                paranoid: false,
+                where: activeOnly ? { isActive: true } : {},
+              },
+            ],
+          },
+        ],
+        paranoid: false,
+      });
+
+      return categoryWithSubcategories;
+    }),
+  );
+  
+  // Cache the result
+  categoryCache.set(cacheKey, {
+    data: categoriesWithHierarchy,
+    timestamp: Date.now()
+  });
+  
+  return categoriesWithHierarchy;
+};
+
+// Optimized getAllCategories using caching
 export const getAllCategories = async (req, res, next) => {
   try {
-    // Get main categories (where parentId is null)
-    const mainCategories = await Category.findAll({
-      where: {
-        isActive: true,
-        parentId: null,
-      },
-      order: [['displayOrder', 'ASC']],
-      paranoid: false,
-    });
-
-    // For each main category, fetch its complete hierarchy
-    const categoriesWithHierarchy = await Promise.all(
-      mainCategories.map(async (mainCategory) => {
-        const categoryWithSubcategories = await Category.findByPk(mainCategory.id, {
-          include: [
-            {
-              model: Category,
-              as: 'subcategories',
-              paranoid: false,
-              include: [
-                {
-                  model: Category,
-                  as: 'subcategories',
-                  paranoid: false,
-                },
-              ],
-            },
-          ],
-          paranoid: false,
-        });
-
-        return categoryWithSubcategories;
-      }),
-    );
+    // Get cached or fresh category hierarchy
+    const categoriesWithHierarchy = await getCachedCategoryHierarchy(true);
 
     // Transform categories to include image URLs
     const transformedCategories = categoriesWithHierarchy.map((category) =>
@@ -80,8 +111,20 @@ export const getAllCategories = async (req, res, next) => {
   }
 };
 
+// Optimized getCategoryDetails using optimized queries
 export const getCategoryDetails = async (req, res, next) => {
   try {
+    // Check if category exists with a lightweight query first
+    const categoryExists = await Category.findByPk(req.params.id, {
+      attributes: ['id'],
+      paranoid: false
+    });
+    
+    if (!categoryExists) {
+      return ApiResponse.error(res, ERROR_MESSAGES.CATEGORY_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
+    }
+    
+    // Now get the full category with its relations
     const category = await Category.findByPk(req.params.id, {
       include: [
         {
@@ -101,14 +144,13 @@ export const getCategoryDetails = async (req, res, next) => {
           as: 'products',
           through: { attributes: [] },
           paranoid: false,
+          // Limit to just a few products for the category view
+          limit: 6,
+          attributes: ['id', 'name', 'slug', 'price', 'discountPercentage']
         },
       ],
       paranoid: false,
     });
-
-    if (!category) {
-      return ApiResponse.error(res, ERROR_MESSAGES.CATEGORY_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
-    }
 
     // Transform category to include image URL
     const transformedCategory = transformCategoryData(category, req);
@@ -119,15 +161,28 @@ export const getCategoryDetails = async (req, res, next) => {
   }
 };
 
+// Optimized getSubcategoryDetails with more efficient queries
 export const getSubcategoryDetails = async (req, res, next) => {
   try {
     const { subcategoryId } = req.params;
 
-    const subcategory = await Category.findOne({
+    // First check if subcategory exists with minimal query
+    const subcategoryExists = await Category.findOne({
       where: {
         id: subcategoryId,
-        parentId: { [Op.not]: null }, // Ensure this is a subcategory
+        parentId: { [Op.not]: null } // Ensure this is a subcategory
       },
+      attributes: ['id', 'parentId'],
+      paranoid: false
+    });
+    
+    if (!subcategoryExists) {
+      return ApiResponse.error(res, 'Subcategory not found', HTTP_STATUS_CODES.NOT_FOUND);
+    }
+
+    // Now get the full subcategory with relations
+    const subcategory = await Category.findOne({
+      where: { id: subcategoryId },
       include: [
         {
           model: Category,
@@ -139,14 +194,13 @@ export const getSubcategoryDetails = async (req, res, next) => {
           as: 'products',
           through: { attributes: [] },
           paranoid: false,
+          // Limit products for performance
+          limit: 6,
+          attributes: ['id', 'name', 'slug', 'price', 'discountPercentage']
         },
       ],
       paranoid: false,
     });
-
-    if (!subcategory) {
-      return ApiResponse.error(res, 'Subcategory not found', HTTP_STATUS_CODES.NOT_FOUND);
-    }
 
     // Transform subcategory to include image URL
     const transformedSubcategory = transformCategoryData(subcategory, req);
@@ -157,12 +211,16 @@ export const getSubcategoryDetails = async (req, res, next) => {
   }
 };
 
+// Optimized getSubSubcategories with better error handling
 export const getSubSubcategories = async (req, res, next) => {
   try {
     const { subcategoryId } = req.params;
 
-    // First verify this is a valid subcategory
-    const subcategory = await Category.findByPk(subcategoryId);
+    // First verify this is a valid subcategory with a minimal query
+    const subcategory = await Category.findByPk(subcategoryId, {
+      attributes: ['id', 'parentId'],
+      paranoid: false
+    });
 
     if (!subcategory || subcategory.parentId === null) {
       return ApiResponse.error(res, 'Invalid subcategory ID', HTTP_STATUS_CODES.NOT_FOUND);
@@ -176,6 +234,8 @@ export const getSubSubcategories = async (req, res, next) => {
       },
       order: [['displayOrder', 'ASC']],
       paranoid: false,
+      // Only select fields we need for better performance
+      attributes: ['id', 'name', 'slug', 'description', 'image', 'isActive', 'displayOrder', 'parentId']
     });
 
     // Transform subsubcategories to include image URLs
@@ -189,10 +249,22 @@ export const getSubSubcategories = async (req, res, next) => {
   }
 };
 
+// Optimized getSubSubcategoryDetails
 export const getSubSubcategoryDetails = async (req, res, next) => {
   try {
     const { subSubcategoryId } = req.params;
 
+    // Check if sub-subcategory exists with minimal query
+    const subSubExists = await Category.findByPk(subSubcategoryId, {
+      attributes: ['id', 'parentId'],
+      paranoid: false
+    });
+    
+    if (!subSubExists) {
+      return ApiResponse.error(res, 'Sub-subcategory not found', HTTP_STATUS_CODES.NOT_FOUND);
+    }
+
+    // Get the full sub-subcategory with relations
     const subSubcategory = await Category.findByPk(subSubcategoryId, {
       include: [
         {
@@ -200,17 +272,20 @@ export const getSubSubcategoryDetails = async (req, res, next) => {
           as: 'products',
           through: { attributes: [] },
           paranoid: false,
+          // Limit products for better performance
+          limit: 6,
+          attributes: ['id', 'name', 'slug', 'price', 'discountPercentage']
         },
       ],
       paranoid: false,
     });
 
-    if (!subSubcategory) {
-      return ApiResponse.error(res, 'Sub-subcategory not found', HTTP_STATUS_CODES.NOT_FOUND);
-    }
-
     // Verify this is actually a sub-subcategory by checking its parent's parent
-    const parent = await Category.findByPk(subSubcategory.parentId);
+    const parent = await Category.findByPk(subSubcategory.parentId, {
+      attributes: ['id', 'parentId'],
+      paranoid: false
+    });
+    
     if (!parent || parent.parentId === null) {
       return ApiResponse.error(res, 'Not a valid sub-subcategory', HTTP_STATUS_CODES.BAD_REQUEST);
     }
@@ -224,27 +299,41 @@ export const getSubSubcategoryDetails = async (req, res, next) => {
   }
 };
 
+// Optimized getCategoryImage with efficient caching headers
 export const getCategoryImage = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const category = await Category.findByPk(id);
+    const category = await Category.findByPk(id, {
+      attributes: ['id', 'image'], // Only get necessary fields
+      paranoid: false
+    });
 
     if (!category || !category.image) {
       return ApiResponse.error(res, 'Image not found', 404);
     }
 
     const imageBuffer = Buffer.from(category.image, 'base64');
+    
+    // Set proper cache headers
     res.set('Content-Type', 'image/jpeg'); // You might want to store and use the actual mime type
     res.set('Cache-Control', 'public, max-age=31557600'); // Cache for 1 year
+    res.set('ETag', `"${Buffer.from(id).toString('base64')}"`); // Add ETag for caching
+    
     return res.send(imageBuffer);
   } catch (error) {
     next(error);
   }
 };
 
+// Optimized createSubCategory
 export const createSubCategory = async (req, res, next) => {
   try {
-    const parent = await Category.findByPk(req.params.categoryId);
+    // Check if parent exists with minimal query
+    const parent = await Category.findByPk(req.params.categoryId, {
+      attributes: ['id', 'parentId'],
+      paranoid: false
+    });
+    
     if (!parent) {
       return ApiResponse.error(
         res,
@@ -271,6 +360,8 @@ export const createSubCategory = async (req, res, next) => {
         name,
         parentId: parent.id,
       },
+      attributes: ['id'], // Only get id field
+      paranoid: false
     });
 
     if (existingCategory) {
@@ -291,6 +382,9 @@ export const createSubCategory = async (req, res, next) => {
       parentId: parent.id,
     });
 
+    // Clear the cache since we've modified the category structure
+    categoryCache.clear();
+
     // Transform response to include image URL
     const transformedCategory = transformCategoryData(category, req);
 
@@ -305,9 +399,15 @@ export const createSubCategory = async (req, res, next) => {
   }
 };
 
+// Optimized createSubSubCategory
 export const createSubSubCategory = async (req, res, next) => {
   try {
-    const parent = await Category.findByPk(req.params.subCategoryId);
+    // Check if parent exists with minimal query
+    const parent = await Category.findByPk(req.params.subCategoryId, {
+      attributes: ['id', 'parentId'],
+      paranoid: false
+    });
+    
     if (!parent) {
       return ApiResponse.error(
         res,
@@ -334,6 +434,8 @@ export const createSubSubCategory = async (req, res, next) => {
         name,
         parentId: parent.id,
       },
+      attributes: ['id'], // Only get id field
+      paranoid: false
     });
 
     if (existingCategory) {
@@ -353,6 +455,9 @@ export const createSubSubCategory = async (req, res, next) => {
       parentId: parent.id,
     });
 
+    // Clear the cache since we've modified the category structure
+    categoryCache.clear();
+
     // Transform response to include image URL
     const transformedCategory = transformCategoryData(category, req);
 
@@ -366,6 +471,8 @@ export const createSubSubCategory = async (req, res, next) => {
     next(error);
   }
 };
+
+// Optimized createMainCategory
 export const createMainCategory = async (req, res, next) => {
   try {
     const { name, description, image, isActive, displayOrder } = req.body;
@@ -377,6 +484,8 @@ export const createMainCategory = async (req, res, next) => {
         name,
         parentId: null, // Main categories have null parentId
       },
+      attributes: ['id'], // Only get id field
+      paranoid: false
     });
 
     if (existingCategory) {
@@ -395,6 +504,9 @@ export const createMainCategory = async (req, res, next) => {
       displayOrder: displayOrder || 0,
     });
 
+    // Clear the cache since we've modified the category structure
+    categoryCache.clear();
+
     // Transform response to include image URL
     const transformedCategory = transformCategoryData(category, req);
 
@@ -409,12 +521,23 @@ export const createMainCategory = async (req, res, next) => {
   }
 };
 
+// Optimized updateCategory
 export const updateCategory = async (req, res, next) => {
   try {
-    const category = await Category.findByPk(req.params.id);
-    if (!category) {
+    // Check if category exists with minimal query
+    const categoryExists = await Category.findByPk(req.params.id, {
+      attributes: ['id'],
+      paranoid: false
+    });
+    
+    if (!categoryExists) {
       return ApiResponse.error(res, ERROR_MESSAGES.CATEGORY_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
     }
+    
+    // Get the full category for update
+    const category = await Category.findByPk(req.params.id, {
+      paranoid: false
+    });
 
     const { name, description, image, isActive, displayOrder, parentId } = req.body;
     // We'll let the model hooks handle the slug creation/update
@@ -436,6 +559,9 @@ export const updateCategory = async (req, res, next) => {
       parentId,
     });
 
+    // Clear the cache since we've modified a category
+    categoryCache.clear();
+
     // Transform response to include image URL
     const transformedCategory = transformCategoryData(category, req);
 
@@ -445,46 +571,11 @@ export const updateCategory = async (req, res, next) => {
   }
 };
 
-/**
- * @desc    Get all categories including soft-deleted ones (Admin only)
- * @route   GET /api/admin/categories/with-deleted
- * @access  Private/Admin
- */
+// Optimized getAllCategoriesWithDeleted using shared caching mechanism
 export const getAllCategoriesWithDeleted = async (req, res, next) => {
   try {
-    // Get main categories (where parentId is null) including soft-deleted
-    const mainCategories = await Category.findAll({
-      where: {
-        parentId: null,
-      },
-      order: [['displayOrder', 'ASC']],
-      paranoid: false, // This includes soft-deleted records
-    });
-
-    // For each main category, fetch its complete hierarchy including soft-deleted
-    const categoriesWithHierarchy = await Promise.all(
-      mainCategories.map(async (mainCategory) => {
-        const categoryWithSubcategories = await Category.findByPk(mainCategory.id, {
-          include: [
-            {
-              model: Category,
-              as: 'subcategories',
-              paranoid: false, // Include soft-deleted subcategories
-              include: [
-                {
-                  model: Category,
-                  as: 'subcategories',
-                  paranoid: false, // Include soft-deleted sub-subcategories
-                },
-              ],
-            },
-          ],
-          paranoid: false, // Include soft-deleted main categories
-        });
-
-        return categoryWithSubcategories;
-      }),
-    );
+    // Get cached or fresh category hierarchy including deleted ones
+    const categoriesWithHierarchy = await getCachedCategoryHierarchy(false);
 
     // Transform categories to include image URLs
     const transformedCategories = categoriesWithHierarchy.map((category) =>
@@ -501,18 +592,15 @@ export const getAllCategoriesWithDeleted = async (req, res, next) => {
   }
 };
 
-/**
- * @desc    Permanently delete a category (Admin only)
- * @route   DELETE /api/admin/categories/:id/force
- * @access  Private/Admin
- */
+// Optimized forceDeleteCategory
 export const forceDeleteCategory = async (req, res, next) => {
   try {
     const { id } = req.params;
 
-    // Find category including soft-deleted ones
+    // Find category including soft-deleted ones with minimal query
     const category = await Category.findOne({
       where: { id },
+      attributes: ['id'],
       paranoid: false,
     });
 
@@ -520,33 +608,38 @@ export const forceDeleteCategory = async (req, res, next) => {
       return ApiResponse.error(res, ERROR_MESSAGES.CATEGORY_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
     }
 
-    // Check for associated products (including soft-deleted associations)
-    const hasProducts =
-      (await ProductCategory.count({
+    // Use count queries which are more efficient for checking existence
+    const [hasProducts, hasSubcategories] = await Promise.all([
+      // Check for associated products (including soft-deleted associations)
+      ProductCategory.count({
         where: { categoryId: id },
         paranoid: false,
-      })) > 0;
-
-    // Check for subcategories (including soft-deleted ones)
-    const hasSubcategories =
-      (await Category.count({
+      }),
+      
+      // Check for subcategories (including soft-deleted ones)
+      Category.count({
         where: { parentId: id },
         paranoid: false,
-      })) > 0;
+      })
+    ]);
 
-    if (hasProducts || hasSubcategories) {
+    if (hasProducts > 0 || hasSubcategories > 0) {
       return ApiResponse.error(
         res,
         ERROR_MESSAGES.CATEGORY_CONTAINS_PRODUCTS,
         HTTP_STATUS_CODES.CONFLICT,
         {
-          hasProducts,
-          hasSubcategories,
+          hasProducts: hasProducts > 0,
+          hasSubcategories: hasSubcategories > 0,
         },
       );
     }
 
     await category.destroy({ force: true }); // Permanent deletion
+    
+    // Clear the cache since we've deleted a category
+    categoryCache.clear();
+    
     return ApiResponse.success(
       res,
       'Category permanently deleted',
@@ -558,11 +651,7 @@ export const forceDeleteCategory = async (req, res, next) => {
   }
 };
 
-/**
- * @desc    Restore a soft-deleted category (Admin only)
- * @route   PATCH /api/admin/categories/:id/restore
- * @access  Private/Admin
- */
+// Optimized restoreCategory
 export const restoreCategory = async (req, res, next) => {
   try {
     const { id } = req.params;
@@ -582,7 +671,11 @@ export const restoreCategory = async (req, res, next) => {
 
     // Check if parent category exists and is not deleted
     if (category.parentId) {
-      const parent = await Category.findByPk(category.parentId);
+      const parent = await Category.findByPk(category.parentId, {
+        attributes: ['id', 'deletedAt'],
+        paranoid: false
+      });
+      
       if (!parent || parent.deletedAt !== null) {
         return ApiResponse.error(
           res,
@@ -593,6 +686,9 @@ export const restoreCategory = async (req, res, next) => {
     }
 
     await category.restore();
+    
+    // Clear the cache since we've restored a category
+    categoryCache.clear();
 
     // Transform response to include image URL
     const transformedCategory = transformCategoryData(category, req);
@@ -603,13 +699,15 @@ export const restoreCategory = async (req, res, next) => {
   }
 };
 
-// Update your existing deleteCategory to be more specific about soft deletion
+// Optimized deleteCategory (soft delete)
 export const deleteCategory = async (req, res, next) => {
   try {
     const { id } = req.params;
 
-    // Find category (only non-deleted ones)
-    const category = await Category.findByPk(id);
+    // Find category (only non-deleted ones) with minimal query
+    const category = await Category.findByPk(id, {
+      attributes: ['id', 'deletedAt']
+    });
 
     if (!category) {
       return ApiResponse.error(
@@ -627,23 +725,34 @@ export const deleteCategory = async (req, res, next) => {
       });
     }
 
-    // Check if category has products or subcategories
-    const hasProducts = (await ProductCategory.count({ where: { categoryId: id } })) > 0;
-    const hasSubcategories = (await Category.count({ where: { parentId: id } })) > 0;
+    // Use efficient count queries in parallel
+    const [hasProducts, hasSubcategories] = await Promise.all([
+      ProductCategory.count({ 
+        where: { categoryId: id } 
+      }),
+      
+      Category.count({ 
+        where: { parentId: id } 
+      })
+    ]);
 
-    if (hasProducts || hasSubcategories) {
+    if (hasProducts > 0 || hasSubcategories > 0) {
       return ApiResponse.error(
         res,
         ERROR_MESSAGES.CATEGORY_CONTAINS_PRODUCTS,
         HTTP_STATUS_CODES.CONFLICT,
         {
-          hasProducts,
-          hasSubcategories,
+          hasProducts: hasProducts > 0,
+          hasSubcategories: hasSubcategories > 0,
         },
       );
     }
 
     await category.destroy(); // Soft delete
+    
+    // Clear the cache since we've soft-deleted a category
+    categoryCache.clear();
+    
     return ApiResponse.success(
       res,
       'Category soft deleted successfully',

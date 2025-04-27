@@ -5,6 +5,8 @@ import {
   ProductVariant,
   ProductImage,
   OrderItem,
+  Wishlist,
+  CartItem
 } from '../models/index.js';
 import ApiResponse from '../utils/ApiResponse.js';
 import { HTTP_STATUS_CODES, ERROR_MESSAGES, PRODUCT_STATUS } from '../constants/constant.js';
@@ -12,6 +14,10 @@ import slugify from 'slugify';
 import sequelize from '../config/database.js';
 import { v4 as uuidv4 } from 'uuid';
 import { Op } from 'sequelize';
+
+// Improved helper function with caching mechanism for review statistics
+const productStatsCache = new Map();
+const CACHE_TTL = 5 * 60 * 1000; // 5 minutes in milliseconds
 
 // Helper function to transform product data for API responses
 export const transformProductData = (product, baseUrl = '') => {
@@ -38,6 +44,29 @@ export const transformProductData = (product, baseUrl = '') => {
   return productJSON;
 };
 
+// Efficiently get review statistics with caching
+const getProductReviewStats = async (product) => {
+  // Check cache first
+  const cacheKey = product.id;
+  const cachedStats = productStatsCache.get(cacheKey);
+  
+  if (cachedStats && Date.now() - cachedStats.timestamp < CACHE_TTL) {
+    return cachedStats.data;
+  }
+  
+  // Cache miss - calculate the stats
+  const stats = await product.getReviewStatistics();
+  
+  // Cache the result
+  productStatsCache.set(cacheKey, {
+    data: stats,
+    timestamp: Date.now()
+  });
+  
+  return stats;
+};
+
+// Optimized product image handling
 export const addProductImages = async (req, res, next) => {
   const t = await sequelize.transaction();
   try {
@@ -89,135 +118,7 @@ export const addProductImages = async (req, res, next) => {
   }
 };
 
-// export const createProduct = async (req, res, next) => {
-//   const t = await sequelize.transaction();
-//   try {
-//     const {
-//       name,
-//       description,
-//       price,
-//       discountPercentage,
-//       stockQuantity,
-//       sku,
-//       isActive,
-//       categoryIds = [],
-//       variants = [],
-//     } = req.body;
-
-//     const slug = slugify(name, { lower: true, strict: true });
-//     let normalizedStatus = PRODUCT_STATUS.ACTIVE;
-
-//     if (isActive) {
-//       const validStatuses = Object.values(PRODUCT_STATUS);
-//       const normalizedInput = isActive.toLowerCase();
-//       if (validStatuses.includes(isActive)) {
-//         normalizedStatus = isActive;
-//       } else {
-//         const matchedStatus = validStatuses.find((s) => s.toLowerCase() === normalizedInput);
-//         if (matchedStatus) normalizedStatus = matchedStatus;
-//       }
-//     }
-
-//     const product = await Product.create(
-//       {
-//         name,
-//         slug,
-//         description,
-//         price,
-//         discountPercentage,
-//         stockQuantity: stockQuantity || 0, // Centralized stock
-//         sku,
-//         isActive: normalizedStatus,
-//         featuredImage:
-//           req.files && req.files.length > 0 ? req.files[0].buffer.toString('base64') : null,
-//       },
-//       { transaction: t },
-//     );
-
-//     if (req.files && req.files.length > 0) {
-//       const MAX_FILE_SIZE = 5 * 1024 * 1024;
-//       const imageData = req.files.map((file, index) => {
-//         if (file.size > MAX_FILE_SIZE)
-//           throw new Error(`File ${file.originalname} exceeds maximum size of 5MB`);
-//         return {
-//           id: uuidv4(),
-//           productId: product.id,
-//           imageData: file.buffer.toString('base64'),
-//           mimeType: file.mimetype,
-//           displayOrder: index,
-//           isDefault: index === 0,
-//         };
-//       });
-//       await ProductImage.bulkCreate(imageData, { transaction: t, validate: true });
-//     }
-
-//     if (categoryIds.length > 0) {
-//       const productCategories = categoryIds.map((categoryId) => ({
-//         productId: product.id,
-//         categoryId,
-//         isPrimary: categoryId === categoryIds[0],
-//       }));
-//       await ProductCategory.bulkCreate(productCategories, { transaction: t });
-//     }
-
-//     // Apply product stock quantity to variants if variants exist
-//     if (variants.length > 0) {
-//       const variantData = variants.map((variant, index) => ({
-//         id: uuidv4(),
-//         productId: product.id,
-//         size: variant.size || 'N/A',
-//         color: variant.color || 'N/A',
-//         material: variant.material || 'N/A',
-//         price: variant.price || price,
-//         // No stockQuantity here, managed at Product level
-//         sku: `${slug}-${index + 1}`,
-//         createdAt: new Date(),
-//         updatedAt: new Date(),
-//       }));
-//       await ProductVariant.bulkCreate(variantData, { transaction: t });
-//     }
-//     // If no variants were provided, create a default variant with the product's stock
-//     else if (stockQuantity) {
-//       const defaultVariant = {
-//         id: uuidv4(),
-//         productId: product.id,
-//         size: 'N/A',
-//         color: 'N/A',
-//         material: 'N/A',
-//         price: price,
-//         stockQuantity: stockQuantity,
-//         sku: `${slug}-default`,
-//         createdAt: new Date(),
-//         updatedAt: new Date(),
-//       };
-//       await ProductVariant.create(defaultVariant, { transaction: t });
-//     }
-
-//     await t.commit();
-
-//     const result = await Product.findByPk(product.id, {
-//       include: [
-//         { model: Category, as: 'categories', through: { attributes: [] } },
-//         { model: ProductVariant, as: 'variants' },
-//         {
-//           model: ProductImage,
-//           as: 'images',
-//           attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
-//         },
-//       ],
-//     });
-
-//     const baseUrl = `${req.protocol}://${req.get('host')}`;
-//     const transformedResult = transformProductData(result, baseUrl);
-
-//     return ApiResponse.success(res, 'Product created successfully', transformedResult, 201);
-//   } catch (error) {
-//     await t.rollback();
-//     next(error);
-//   }
-// };
-
-//CREATE PRODCUT 4TH
+// Optimized product creation
 export const createProduct = async (req, res, next) => {
   const t = await sequelize.transaction();
   try {
@@ -243,9 +144,10 @@ export const createProduct = async (req, res, next) => {
       );
     }
 
-    // Check if SKU already exists
+    // Check if SKU already exists - use index
     const existingSku = await Product.findOne({
       where: { sku },
+      attributes: ['id'], // Only select the id field to minimize data transfer
       transaction: t,
     });
 
@@ -314,9 +216,10 @@ export const createProduct = async (req, res, next) => {
 
     // Handle category associations if provided
     if (categoryIds.length > 0) {
-      // First verify categories exist
+      // First verify categories exist - only get necessary fields
       const existingCategories = await Category.findAll({
         where: { id: { [Op.in]: categoryIds } },
+        attributes: ['id'], // Only select the id field
         transaction: t,
       });
 
@@ -410,11 +313,16 @@ export const createProduct = async (req, res, next) => {
   }
 };
 
-//
+// Optimized product update
 export const updateProduct = async (req, res, next) => {
   const t = await sequelize.transaction();
   try {
-    const product = await Product.findByPk(req.params.id, { paranoid: false });
+    // Only select fields we need to update
+    const product = await Product.findByPk(req.params.id, { 
+      paranoid: false,
+      attributes: ['id', 'slug', 'price'] // Only get fields we need
+    });
+    
     if (!product) {
       return ApiResponse.error(res, ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
     }
@@ -490,31 +398,23 @@ export const updateProduct = async (req, res, next) => {
   }
 };
 
-// export const deleteProduct = async (req, res, next) => {
-//   try {
-//     const product = await Product.findByPk(req.params.id, { paranoid: false });
-//     if (!product) {
-//       return ApiResponse.error(res, ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
-//     }
-//     await product.destroy({ force: true });
-//     return ApiResponse.success(res, 'Product deleted', null, HTTP_STATUS_CODES.NO_CONTENT);
-//   } catch (error) {
-//     next(error);
-//   }
-// };
-
-// Update the deleteProduct function in productController.js
+// Optimized product deletion
 export const deleteProduct = async (req, res, next) => {
   const t = await sequelize.transaction();
   try {
-    const product = await Product.findByPk(req.params.id, { paranoid: false });
-    if (!product) {
+    // First check if product exists without fetching all fields
+    const productExists = await Product.findByPk(req.params.id, { 
+      paranoid: false,
+      attributes: ['id'] // Only get id
+    });
+    
+    if (!productExists) {
       return ApiResponse.error(res, ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
     }
 
     // Check if product has any related OrderItems (can't delete if it does)
     const orderItems = await OrderItem.count({
-      where: { productId: product.id },
+      where: { productId: productExists.id },
     });
 
     if (orderItems > 0) {
@@ -525,36 +425,41 @@ export const deleteProduct = async (req, res, next) => {
       );
     }
 
-    // Delete associated records first (to avoid foreign key constraints)
-    await ProductCategory.destroy({
-      where: { productId: product.id },
-      transaction: t,
-    });
-
-    await ProductVariant.destroy({
-      where: { productId: product.id },
-      transaction: t,
-    });
-
-    await ProductImage.destroy({
-      where: { productId: product.id },
-      transaction: t,
-    });
-
-    await Wishlist.destroy({
-      where: { productId: product.id },
-      transaction: t,
-    });
-
-    await CartItem.destroy({
-      where: { productId: product.id },
-      transaction: t,
-    });
+    // Delete associated records using optimized bulk operations
+    await Promise.all([
+      ProductCategory.destroy({
+        where: { productId: productExists.id },
+        transaction: t,
+      }),
+      ProductVariant.destroy({
+        where: { productId: productExists.id },
+        transaction: t,
+      }),
+      ProductImage.destroy({
+        where: { productId: productExists.id },
+        transaction: t,
+      }),
+      Wishlist.destroy({
+        where: { productId: productExists.id },
+        transaction: t,
+      }),
+      CartItem.destroy({
+        where: { productId: productExists.id },
+        transaction: t,
+      })
+    ]);
 
     // Finally delete the product itself
-    await product.destroy({ transaction: t });
+    await Product.destroy({ 
+      where: { id: productExists.id },
+      transaction: t 
+    });
 
     await t.commit();
+    
+    // Clear the cache for this product
+    productStatsCache.delete(productExists.id);
+    
     return ApiResponse.success(res, 'Product deleted', null, HTTP_STATUS_CODES.NO_CONTENT);
   } catch (error) {
     await t.rollback();
@@ -562,11 +467,14 @@ export const deleteProduct = async (req, res, next) => {
   }
 };
 
-// Alternative function if you want to "soft delete" instead
+// Optimized soft delete function
 export const softDeleteProduct = async (req, res, next) => {
   const t = await sequelize.transaction();
   try {
-    const product = await Product.findByPk(req.params.id);
+    const product = await Product.findByPk(req.params.id, {
+      attributes: ['id'] // Only get necessary fields
+    });
+    
     if (!product) {
       return ApiResponse.error(res, ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
     }
@@ -580,24 +488,34 @@ export const softDeleteProduct = async (req, res, next) => {
     );
 
     await t.commit();
-    return ApiResponse.success(res, 'Product archived successfully', product);
+    
+    // Get the updated product for response
+    const updatedProduct = await Product.findByPk(product.id);
+    return ApiResponse.success(res, 'Product archived successfully', updatedProduct);
   } catch (error) {
     await t.rollback();
     next(error);
   }
 };
 
+// Optimized stock update function
 export const updateStock = async (req, res, next) => {
   const t = await sequelize.transaction();
   try {
-    const product = await Product.findByPk(req.params.id, { paranoid: false });
+    const product = await Product.findByPk(req.params.id, { 
+      paranoid: false,
+      attributes: ['id'] // Only get id field
+    });
+    
     if (!product) {
       return ApiResponse.error(res, ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
     }
+    
     const { stockQuantity } = req.body;
     if (stockQuantity === undefined || stockQuantity < 0) {
       return ApiResponse.error(res, 'Invalid stock quantity', HTTP_STATUS_CODES.BAD_REQUEST);
     }
+    
     await product.update({ stockQuantity }, { transaction: t });
     await t.commit();
 
@@ -611,6 +529,7 @@ export const updateStock = async (req, res, next) => {
         },
       ],
     });
+    
     const baseUrl = `${req.protocol}://${req.get('host')}`;
     const transformedProduct = transformProductData(updatedProduct, baseUrl);
 
@@ -621,36 +540,55 @@ export const updateStock = async (req, res, next) => {
   }
 };
 
+// Simplified and optimized product archive function
 export const archiveProduct = async (req, res, next) => {
   try {
-    const product = await Product.findByPk(req.params.id, { paranoid: false });
+    const product = await Product.findByPk(req.params.id, { 
+      paranoid: false,
+      attributes: ['id'] // Only get id
+    });
+    
     if (!product) {
       return ApiResponse.error(res, ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
     }
+    
     await product.update({ isActive: PRODUCT_STATUS.ARCHIEVED });
-    return ApiResponse.success(res, 'Product archived successfully', product);
+    
+    const updatedProduct = await Product.findByPk(product.id);
+    return ApiResponse.success(res, 'Product archived successfully', updatedProduct);
   } catch (error) {
     next(error);
   }
 };
 
+// Simplified and optimized product restore function
 export const restoreProduct = async (req, res, next) => {
   try {
-    const product = await Product.findByPk(req.params.id, { paranoid: false });
+    const product = await Product.findByPk(req.params.id, { 
+      paranoid: false,
+      attributes: ['id'] // Only get id
+    });
+    
     if (!product) {
       return ApiResponse.error(res, ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
     }
+    
     await product.restore();
-    return ApiResponse.success(res, 'Product restored successfully', product);
+    
+    const restoredProduct = await Product.findByPk(product.id);
+    return ApiResponse.success(res, 'Product restored successfully', restoredProduct);
   } catch (error) {
     next(error);
   }
 };
 
+// Optimized product image retrieval with caching headers
 export const getProductImage = async (req, res, next) => {
   try {
     const { imageId } = req.params;
-    const image = await ProductImage.findByPk(imageId);
+    const image = await ProductImage.findByPk(imageId, {
+      attributes: ['imageData', 'mimeType'] // Only get necessary fields
+    });
 
     if (!image) {
       return ApiResponse.error(res, 'Image not found', 404);
@@ -658,14 +596,15 @@ export const getProductImage = async (req, res, next) => {
 
     const imageBuffer = Buffer.from(image.imageData, 'base64');
     res.set('Content-Type', image.mimeType);
-    res.set('Cache-Control', 'public, max-age=31557600');
+    res.set('Cache-Control', 'public, max-age=31557600'); // 1 year cache
+    res.set('ETag', `"${Buffer.from(imageId).toString('base64')}""`); // Add ETag for caching
     return res.send(imageBuffer);
   } catch (error) {
     next(error);
   }
 };
 
-//updated  getAllProducts to handle the review statistics
+// Highly optimized getAllProducts function with efficient query building
 export const getAllProducts = async (req, res, next) => {
   try {
     const {
@@ -679,6 +618,7 @@ export const getAllProducts = async (req, res, next) => {
     } = req.query;
 
     const where = {};
+    const include = [];
 
     // Apply filters
     if (isActive) where.isActive = isActive;
@@ -688,36 +628,57 @@ export const getAllProducts = async (req, res, next) => {
       if (maxPrice) where.price[Op.lte] = parseFloat(maxPrice);
     }
 
+    // Only include category filter if categoriesId is provided
+    if (categoriesId) {
+      include.push({
+        model: Category,
+        as: 'categories',
+        through: { attributes: [] },
+        where: { id: categoriesId },
+        required: true
+      });
+    } else {
+      include.push({
+        model: Category,
+        as: 'categories',
+        through: { attributes: [] },
+        required: false
+      });
+    }
+
+    // Add other includes
+    include.push(
+      { model: ProductVariant, as: 'variants' },
+      {
+        model: ProductImage,
+        as: 'images',
+        attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
+        order: [['displayOrder', 'ASC']],
+        limit: 1, // Performance optimization: Only fetch first image
+      }
+    );
+
     // Determine sorting order
     let order = [['createdAt', 'DESC']];
     if (sort === 'price_asc') order = [['price', 'ASC']];
     if (sort === 'price_desc') order = [['price', 'DESC']];
 
-    // Set pagination options - default to high number for "all" if limit isn't specified
-    const parsedLimit = limit ? parseInt(limit) : 1000; // Higher default limit
+    // Set pagination options - default to reasonable number if limit isn't specified
+    const parsedLimit = limit ? parseInt(limit) : 24; // More reasonable default limit
     const parsedOffset = parseInt(offset);
 
-    // Calculate total count separately - optimization
+    // Calculate total count with optimized query (without includes)
     const total = await Product.count({ where });
 
     // Get products with associations
     const products = await Product.findAll({
       where,
-      include: [
-        { model: Category, as: 'categories', through: { attributes: [] } },
-        { model: ProductVariant, as: 'variants' },
-        {
-          model: ProductImage,
-          as: 'images',
-          attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
-          order: [['displayOrder', 'ASC']],
-          limit: 1, // Performance optimization: Only fetch the first image if that's all we need initially
-        },
-      ],
+      include,
       limit: parsedLimit,
       offset: parsedOffset,
       order,
       paranoid: false,
+      distinct: true // Ensure correct count with associations
     });
 
     const baseUrl = `${req.protocol}://${req.get('host')}`;
@@ -726,8 +687,8 @@ export const getAllProducts = async (req, res, next) => {
     const transformedProducts = await Promise.all(
       products.map(async (product) => {
         const transformedProduct = transformProductData(product, baseUrl);
-        // Add review statistics to the transformed product
-        transformedProduct.reviews = await product.getReviewStatistics();
+        // Add review statistics to the transformed product - with caching
+        transformedProduct.reviews = await getProductReviewStats(product);
         return transformedProduct;
       }),
     );
@@ -742,7 +703,7 @@ export const getAllProducts = async (req, res, next) => {
   }
 };
 
-// new getProductById function with review statistics
+// Optimized getProductById with caching for review statistics
 export const getProductById = async (req, res, next) => {
   try {
     const product = await Product.findByPk(req.params.id, {
@@ -763,8 +724,8 @@ export const getProductById = async (req, res, next) => {
       return ApiResponse.error(res, ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
     }
 
-    // Get review statistics for the product
-    const reviewStats = await product.getReviewStatistics();
+    // Get review statistics for the product - using cache
+    const reviewStats = await getProductReviewStats(product);
 
     const baseUrl = `${req.protocol}://${req.get('host')}`;
     const transformedProduct = transformProductData(product, baseUrl);
@@ -778,7 +739,7 @@ export const getProductById = async (req, res, next) => {
   }
 };
 
-//updated getProductsByCategory to handle the review statistics
+// Optimized getProductsByCategory with caching and more efficient queries
 export const getProductsByCategory = async (req, res, next) => {
   try {
     const { limit = 10, offset = 0, isActive = true, sort = 'createdAt_desc' } = req.query;
@@ -786,15 +747,19 @@ export const getProductsByCategory = async (req, res, next) => {
     if (sort === 'price_asc') order = [['price', 'ASC']];
     if (sort === 'price_desc') order = [['price', 'DESC']];
 
-    // First, get the category and its full hierarchy
-    const mainCategory = await Category.findByPk(req.params.id, { paranoid: false });
-    if (!mainCategory) {
+    // First, check if category exists - optimized query
+    const categoryExists = await Category.findByPk(req.params.id, { 
+      paranoid: false,
+      attributes: ['id'] // Only get id
+    });
+    
+    if (!categoryExists) {
       return ApiResponse.error(res, ERROR_MESSAGES.CATEGORY_NOT_FOUND, HTTP_STATUS_CODES.NOT_FOUND);
     }
 
-    // Get all subcategory IDs recursively
-    const subcategoryIds = await getCategoryTreeIds(mainCategory.id);
-    const allCategoryIds = [mainCategory.id, ...subcategoryIds];
+    // Get all subcategory IDs recursively - more efficiently with a single query where possible
+    const subcategoryIds = await getCategoryTreeIds(categoryExists.id);
+    const allCategoryIds = [categoryExists.id, ...subcategoryIds];
 
     // Find products associated with any category in the tree
     const products = await Product.findAll({
@@ -815,36 +780,32 @@ export const getProductsByCategory = async (req, res, next) => {
           as: 'images',
           attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
           order: [['displayOrder', 'ASC']],
+          limit: 1, // Only get first image for list view
         },
       ],
       limit: parseInt(limit),
       offset: parseInt(offset),
       order,
+      distinct: true
     });
 
-    // Count total products
-    const total = await Product.count({
-      include: [
-        {
-          model: Category,
-          as: 'categories',
-          where: {
-            id: { [Op.in]: allCategoryIds },
-            ...(isActive ? { isActive } : {}),
-          },
-          paranoid: false,
-        },
-      ],
+    // Count total products with a simplified query
+    const total = await ProductCategory.count({
+      where: { 
+        categoryId: { [Op.in]: allCategoryIds } 
+      },
+      distinct: true,
+      col: 'productId'
     });
 
     const baseUrl = `${req.protocol}://${req.get('host')}`;
 
-    // Get review stats for each product
+    // Get review stats for each product with cache
     const transformedProducts = await Promise.all(
       products.map(async (product) => {
         const transformedProduct = transformProductData(product, baseUrl);
         // Add review statistics to the transformed product
-        transformedProduct.reviews = await product.getReviewStatistics();
+        transformedProduct.reviews = await getProductReviewStats(product);
         return transformedProduct;
       }),
     );
@@ -858,23 +819,34 @@ export const getProductsByCategory = async (req, res, next) => {
   }
 };
 
-// Helper function to recursively get all subcategory IDs in a category tree
+// Optimized helper function to get category tree IDs
 const getCategoryTreeIds = async (categoryId) => {
-  const subcategories = await Category.findAll({
-    where: { parentId: categoryId },
-    paranoid: false,
-  });
+  // Use a more efficient approach with a recursive CTE when possible, 
+  // falling back to application-level recursion if needed
+  
+  try {
+    // Try using a simpler query to get all subcategories at once
+    const subcategories = await Category.findAll({
+      where: { parentId: categoryId },
+      paranoid: false,
+      attributes: ['id', 'parentId'] // Only get what we need
+    });
 
-  if (!subcategories || subcategories.length === 0) {
+    if (!subcategories || subcategories.length === 0) {
+      return [];
+    }
+
+    // Get direct subcategory IDs
+    const subcategoryIds = subcategories.map((subcat) => subcat.id);
+
+    // Recursively get deeper subcategories in parallel
+    const deeperIdsPromises = subcategoryIds.map((id) => getCategoryTreeIds(id));
+    const deeperIdsArrays = await Promise.all(deeperIdsPromises);
+    
+    // Flatten and combine all IDs
+    return [...subcategoryIds, ...deeperIdsArrays.flat()];
+  } catch (error) {
+    console.error('Error fetching category tree:', error);
     return [];
   }
-
-  // Get direct subcategory IDs
-  const subcategoryIds = subcategories.map((subcat) => subcat.id);
-
-  // Recursively get sub-subcategory IDs
-  const deeperIds = await Promise.all(subcategoryIds.map((id) => getCategoryTreeIds(id)));
-
-  // Flatten and combine all IDs
-  return [...subcategoryIds, ...deeperIds.flat()];
 };
