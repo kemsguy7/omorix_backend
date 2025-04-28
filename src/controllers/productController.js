@@ -44,6 +44,7 @@ export const transformProductData = (product, baseUrl = '') => {
   return productJSON;
 };
 
+
 // Efficiently get review statistics with caching
 const getProductReviewStats = async (product) => {
   // Check cache first
