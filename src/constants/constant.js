@@ -140,7 +140,6 @@ export const USER_STATUS = {
 export const ORDER_STATUS = {
   PENDING: 'pending',
   PROCESSING: 'processing',
-
   PACKED: 'packed',
   SHIPPED: 'shipped',
   ACCEPTED: 'accepted',
