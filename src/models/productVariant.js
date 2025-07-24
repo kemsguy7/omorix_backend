@@ -39,8 +39,9 @@ const ProductVariant = sequelize.define(
     },
     stockQuantity: {
       type: DataTypes.INTEGER,
-      allowNull: false,
-      defaultValue: 0
+      allowNull: true,
+      defaultValue: 0,
+      field: 'stockQuantity'
     },
     sku: {
       type: DataTypes.STRING,
