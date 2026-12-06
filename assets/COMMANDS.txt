@@ -10,6 +10,9 @@ nvm use 20
 git checkout feat
 git status
 # DataGrip: assets/datagrip_drop_indexes.sql — each DROP alone, Auto-commit ON
+# If list is still fast after drops: restore slow handler from
+#   assets/GET_ALL_PRODUCTS_SLOW.js  → getAllProducts in productController.js
+# Optimize later with assets/GET_ALL_PRODUCTS_FIXED.js
 
 ################################################################################
 # 1) start API
@@ -30,6 +33,7 @@ curl -s "http://127.0.0.1:8083/api/products?limit=2" | head -c 300; echo
 ################################################################################
 # 2) slow baseline
 ################################################################################
+nvm use 20
 node src/scripts/benchProducts.js http://127.0.0.1:8083 50 30
 
 ################################################################################
@@ -41,6 +45,8 @@ node src/scripts/benchProducts.js http://127.0.0.1:8083 50 30
 ################################################################################
 # 4–5) after code + indexes — restart API
 ################################################################################
+nvm use 20
+node -v
 LOG_SQL=true PORT=8083 npm start
 # DataGrip: assets/datagrip_after_index.sql
 # VS Code: assets/GET_ALL_PRODUCTS_FIXED.js → getAllProducts
@@ -48,6 +54,7 @@ LOG_SQL=true PORT=8083 npm start
 ################################################################################
 # 6) fast remeasure
 ################################################################################
+nvm use 20
 node src/scripts/benchProducts.js http://127.0.0.1:8083 50 30
 
 ################################################################################
@@ -127,6 +134,7 @@ dig @8.8.8.8 +short omorix.buyinbytes.com
 curl -s https://omorix.buyinbytes.com/health
 curl -s -o /dev/null -w "%{http_code}\n" https://omorix.buyinbytes.com/api-docs/
 # browser: https://omorix.buyinbytes.com/api-docs/
+nvm use 20
 node src/scripts/benchProducts.js https://omorix.buyinbytes.com 50 20
 pm2 list
 
