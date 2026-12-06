@@ -19,7 +19,7 @@ jobs:
           key: ${{ secrets.VPS_SSH_KEY }}
           script: |
             set -e
-            APP_DIR=/var/www/omorix.ispeed.pro/current
+            APP_DIR=/var/www/omorix.buyinbytes.com/current
             mkdir -p "$(dirname "$APP_DIR")"
             if [ ! -d "$APP_DIR/.git" ]; then
               git clone https://github.com/kemsguy7/omorix_backend.git "$APP_DIR"

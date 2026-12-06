@@ -2,13 +2,14 @@
 
 ## Stakeholder target
 - Product listing (`GET /api/products`) p95 latency must be **<= 300ms** on seeded staging data (`limit=50`, n>=30).
-- Staging hostname: `https://omorix.ispeed.pro`
+- Staging hostname: `https://omorix.buyinbytes.com`
 - Swagger proof required: `/api-docs`
 
 ## Shared VPS constraints
-- Host RAM ~1.9 GiB, no swap.
+- Host RAM ~1.9 GiB, no swap (`159.198.40.120`).
 - Do not restart sibling PM2 processes.
 - Bind Omorix only as PM2 name `omorix-api` on port `8083`.
+- App path: `/var/www/omorix.buyinbytes.com/current`
 - Index builds must avoid long blocking locks where possible (`CREATE INDEX CONCURRENTLY`).
 - Deploy health interruption budget: under 5 seconds.
 
@@ -20,7 +21,7 @@
 
 ## CI/CD
 - Auto-deploy on push to the staging branch only (`dawn/omorix-staging` for official).
-- GitHub Actions SSH deploy + curl gates for `/health` and `/api-docs`.
+- GitHub Actions SSH deploy + curl gates for `/health` and `/api-docs` (localhost on VPS).
 - Secrets: `VPS_HOST`, `VPS_USERNAME`, `VPS_SSH_KEY`, `OMORIX_ENV_FILE`.
 
 ## Acceptance

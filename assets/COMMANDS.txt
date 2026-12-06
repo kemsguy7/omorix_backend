@@ -1,97 +1,133 @@
-# Paste-only. Full guide: DAWN-OMORIX-2HOUR-RUNBOOK.md (phases A–D match).
+# Paste-only. Guide: DAWN-OMORIX-2HOUR-RUNBOOK.md (sections 0–9).
 # cwd: /Users/apple/Documents/BUYINBYTES-CODEBASES/omorix_backend
-# Secrets: VPS_HOST VPS_USERNAME VPS_SSH_KEY OMORIX_ENV_FILE
-# DNS: dig +short omorix.ispeed.pro  →  159.198.40.120
+# Official host: omorix.buyinbytes.com  |  VPS: 159.198.40.120  |  PM2: omorix-api :8083
 
 ################################################################################
-# A) PREP — slow baseline on feat + assets present
+# 0) reset to feat (recording start)
 ################################################################################
-
 cd /Users/apple/Documents/BUYINBYTES-CODEBASES/omorix_backend
-
-git add assets LICENSE 2>/dev/null || true
-git commit -m "chore: staging helper assets" || true
-
+nvm use 20
 git checkout feat
-git pull origin feat
-
-git checkout practice/dawn-omorix-record-test -- assets src/scripts src/app.js src/index.js src/config/database.js package.json .env.example .nvmrc LICENSE
-
-# restore unoptimized list handler (baseline must be slow)
-git checkout feat -- src/controllers/productController.js
-
-rm -rf .github/workflows
-
-git add assets src/scripts src/app.js src/index.js src/config/database.js package.json .env.example .nvmrc LICENSE
-git add -u src/controllers/productController.js 2>/dev/null || true
 git status
-# sanity: no Promise.all in getAllProducts yet
-git commit -m "chore: staging assets, seed/bench, health boot; baseline list query"
-git push origin feat
-
-git push origin --delete practice/dawn-omorix-record-test
-git branch -D practice/dawn-omorix-record-test
-
-LOG_SQL=true PORT=8083 npm start
-# other terminal:
-node src/scripts/benchProducts.js http://127.0.0.1:8083 50 30
-# expect: FAIL budget
-
-# optional DataGrip:
-# DROP INDEX IF EXISTS products_active_created_idx;
-# DROP INDEX IF EXISTS products_active_price_idx;
+# DataGrip: assets/datagrip_drop_indexes.sql — each DROP alone, Auto-commit ON
 
 ################################################################################
-# B) BASELINE — start API, bench, EXPLAIN
+# 1) start API
 ################################################################################
-
+# Node 26 breaks jsonwebtoken (SlowBuffer). Use 20 (.nvmrc).
 cd /Users/apple/Documents/BUYINBYTES-CODEBASES/omorix_backend
+nvm use 20
+node -v
+# expect v20.x
 LOG_SQL=true PORT=8083 npm start
 
+# other terminal (also nvm use 20 if that shell is still on 26):
+cd /Users/apple/Documents/BUYINBYTES-CODEBASES/omorix_backend
+nvm use 20
 curl -s http://127.0.0.1:8083/health
 curl -s "http://127.0.0.1:8083/api/products?limit=2" | head -c 300; echo
+
+################################################################################
+# 2) slow baseline
+################################################################################
 node src/scripts/benchProducts.js http://127.0.0.1:8083 50 30
 
-# DataGrip → File → Open (pick data source, run one statement):
-# assets/datagrip_before.sql
+################################################################################
+# 3) DataGrip files (File → Open, one statement, Cmd+Enter)
+################################################################################
+# assets/datagrip_before.sql          → #1, then #3, then #4
 # assets/datagrip_sequelize_logged.sql
 
 ################################################################################
-# C) IMPLEMENT — code + indexes + re-bench
+# 4–5) after code + indexes — restart API
 ################################################################################
-
-# replace getAllProducts with body from assets/GET_ALL_PRODUCTS_FIXED.js
-# DataGrip → assets/datagrip_after_index.sql (auto-commit on; one CREATE at a time)
-
-# Ctrl+C API, then:
 LOG_SQL=true PORT=8083 npm start
+# DataGrip: assets/datagrip_after_index.sql
+# VS Code: assets/GET_ALL_PRODUCTS_FIXED.js → getAllProducts
+
+################################################################################
+# 6) fast remeasure
+################################################################################
 node src/scripts/benchProducts.js http://127.0.0.1:8083 50 30
-# expect: PASS budget
 
 ################################################################################
-# D) BRANCH — workflow, push, Actions, live checks
+# 7) branch + workflow
 ################################################################################
-
 git checkout -b dawn/omorix-staging
 mkdir -p .github/workflows
 cp assets/deploy-omorix-staging.COMPLETE.yml .github/workflows/deploy-omorix-staging.yml
 git add -A
-# skip .env
 git status
+# do not add .env
 git commit -m "fix product list latency and add staging deploy workflow"
 git push -u origin dawn/omorix-staging
-# GitHub → Actions → Deploy Omorix Staging
 
-# first-time host (if needed):
+################################################################################
+# 7a) confirm DNS — buyinbytes.com (A omorix → 159.198.40.120)
+################################################################################
+# If missing: Namecheap → buyinbytes.com → Advanced DNS → A Host omorix → 159.198.40.120
+# Do NOT touch @ / www.
+
+dig @dns1.registrar-servers.com +short omorix.buyinbytes.com
+dig @8.8.8.8 +short omorix.buyinbytes.com
+# expect ONLY: 159.198.40.120
+# do NOT run certbot until both are clean
+
+################################################################################
+# 7b) VPS — nginx + certbot (SSH as root)
+################################################################################
 ssh -i ~/.ssh/omorix_deploy root@159.198.40.120
-# mkdir -p /var/www/omorix.ispeed.pro
-# nginx site omorix.ispeed.pro → proxy 127.0.0.1:8083
-# certbot --nginx -d omorix.ispeed.pro
 
-dig +short omorix.ispeed.pro
+mkdir -p /var/www/omorix.buyinbytes.com/current
+# if repo not cloned yet:
+#   cd /var/www/omorix.buyinbytes.com && git clone https://github.com/kemsguy7/omorix_backend.git current
+#   cd current && git checkout dawn/omorix-staging && npm install
+#   # .env via OMORIX_ENV_FILE / scp, then:
+#   PORT=8083 pm2 start src/index.js --name omorix-api --cwd /var/www/omorix.buyinbytes.com/current
+#   pm2 save
+# never "pm2 restart all"
+
+# --- nginx (paste into nano) — assets/omorix.buyinbytes.com.nginx.conf ---
+# draft input: assets/omorix.buyinbytes.com.nginx.DRAFT.conf
+# after TLS:   assets/omorix.buyinbytes.com.nginx.FINAL.conf
+# server {
+#     listen 80;
+#     server_name omorix.buyinbytes.com;
+#
+#     location / {
+#         proxy_pass http://127.0.0.1:8083;
+#         proxy_http_version 1.1;
+#         proxy_set_header Host $host;
+#         proxy_set_header X-Real-IP $remote_addr;
+#         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+#         proxy_set_header X-Forwarded-Proto $scheme;
+#         proxy_set_header Authorization $http_authorization;
+#         proxy_read_timeout 60s;
+#     }
+# }
+
+nano /etc/nginx/sites-available/omorix.buyinbytes.com
+# paste server block, save
+
+rm -f /etc/nginx/sites-enabled/omorix.buyinbytes.com
+ln -sf /etc/nginx/sites-available/omorix.buyinbytes.com /etc/nginx/sites-enabled/omorix.buyinbytes.com
+nginx -t && systemctl reload nginx
+
+dig @8.8.8.8 +short omorix.buyinbytes.com
+# must be 159.198.40.120 only, then:
+certbot --nginx -d omorix.buyinbytes.com
+
 curl -s http://127.0.0.1:8083/health
-curl -s https://omorix.ispeed.pro/health
-curl -s -o /dev/null -w "%{http_code}\n" https://omorix.ispeed.pro/api-docs/
-# browser: https://omorix.ispeed.pro/api-docs/
-node src/scripts/benchProducts.js https://omorix.ispeed.pro 50 20
+curl -s https://omorix.buyinbytes.com/health
+
+################################################################################
+# 8) live checks (Mac)
+################################################################################
+dig @8.8.8.8 +short omorix.buyinbytes.com
+curl -s https://omorix.buyinbytes.com/health
+curl -s -o /dev/null -w "%{http_code}\n" https://omorix.buyinbytes.com/api-docs/
+# browser: https://omorix.buyinbytes.com/api-docs/
+node src/scripts/benchProducts.js https://omorix.buyinbytes.com 50 20
 pm2 list
+
+
