@@ -1,6 +1,7 @@
-# TEST sprint only — deploy on push to practice/dawn-omorix-record-test
+# TEST sprint — push to practice/dawn-omorix-record-test
 # Copy to: .github/workflows/deploy-omorix-practice.yml
-# Official recording uses deploy-omorix-staging.COMPLETE.yml → dawn/omorix-staging instead.
+# Practice host path: omorix1. Health gate uses localhost (DNS/TLS can lag).
+# Official later: deploy-omorix-staging.COMPLETE.yml + omorix.ispeed.pro
 name: Deploy Omorix Practice
 
 on:
@@ -20,7 +21,7 @@ jobs:
           key: ${{ secrets.VPS_SSH_KEY }}
           script: |
             set -e
-            APP_DIR=/var/www/omorix.ispeed.pro/current
+            APP_DIR=/var/www/omorix1.ispeed.pro/current
             mkdir -p "$(dirname "$APP_DIR")"
             if [ ! -d "$APP_DIR/.git" ]; then
               git clone https://github.com/kemsguy7/omorix_backend.git "$APP_DIR"
@@ -31,11 +32,11 @@ jobs:
             git pull origin practice/dawn-omorix-record-test
             npm ci || npm install
             printf '%s\n' "${{ secrets.OMORIX_ENV_FILE }}" > .env
-            pm2 describe omorix-api >/dev/null 2>&1 \
-              && pm2 restart omorix-api --update-env \
-              || PORT=8083 pm2 start src/index.js --name omorix-api
+            pm2 describe omorix-api >/dev/null 2>&1 && pm2 delete omorix-api || true
+            PORT=8083 pm2 start src/index.js --name omorix-api --cwd "$APP_DIR"
             pm2 save
             sleep 5
-            curl -fsS https://omorix.ispeed.pro/health >/dev/null
-            curl -fsS -o /dev/null -w "%{http_code}" https://omorix.ispeed.pro/api-docs | grep -E '200|301|302'
+            # Gate on local process (public DNS/TLS fixed separately for browser/Swagger)
+            curl -fsS http://127.0.0.1:8083/health >/dev/null
+            curl -fsS -o /dev/null -w "%{http_code}" http://127.0.0.1:8083/api-docs | grep -E '200|301|302'
             pm2 list | grep omorix-api
