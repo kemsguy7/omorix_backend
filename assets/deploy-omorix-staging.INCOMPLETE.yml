@@ -1,0 +1,25 @@
+# INPUT 2 — incomplete on purpose (starter draft)
+# TODO: restrict to dawn/omorix-staging, add health checks, fix path/port/pm2 name
+name: Deploy Omorix (DRAFT)
+
+on:
+  push:
+    branches: [main] # WRONG for staging isolation — change to dawn/omorix-staging
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: SSH deploy (draft)
+        uses: appleboy/ssh-action@v1.0.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            echo "TODO: cd into /var/www/omorix.ispeed.pro/current"
+            echo "TODO: git checkout dawn/omorix-staging && git pull"
+            echo "TODO: npm ci && write .env without echoing secrets"
+            echo "TODO: pm2 restart omorix-api only"
+            echo "TODO: curl -fsS https://omorix.ispeed.pro/health"

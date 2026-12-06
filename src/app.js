@@ -68,6 +68,26 @@ app.get('/', (req, res) => {
   res.send(`Welcome to the Omorix API`);
 });
 
+app.get('/health', async (req, res) => {
+  try {
+    const sequelize = (await import('./config/database.js')).default;
+    await sequelize.authenticate();
+    return res.status(200).json({
+      status: 'ok',
+      service: 'omorix-api',
+      db: 'up',
+      timestamp: new Date().toISOString(),
+    });
+  } catch (error) {
+    return res.status(503).json({
+      status: 'degraded',
+      service: 'omorix-api',
+      db: 'down',
+      timestamp: new Date().toISOString(),
+    });
+  }
+});
+
 app.use('/api/auth', authRoute);
 app.use('/api/admin', adminRoute);
 app.use('/api', categoryRoute);

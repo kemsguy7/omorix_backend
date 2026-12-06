@@ -1,0 +1,97 @@
+# Paste-only. Full guide: DAWN-OMORIX-2HOUR-RUNBOOK.md (phases A–D match).
+# cwd: /Users/apple/Documents/BUYINBYTES-CODEBASES/omorix_backend
+# Secrets: VPS_HOST VPS_USERNAME VPS_SSH_KEY OMORIX_ENV_FILE
+# DNS: dig +short omorix.ispeed.pro  →  159.198.40.120
+
+################################################################################
+# A) PREP — slow baseline on feat + assets present
+################################################################################
+
+cd /Users/apple/Documents/BUYINBYTES-CODEBASES/omorix_backend
+
+git add assets LICENSE 2>/dev/null || true
+git commit -m "chore: staging helper assets" || true
+
+git checkout feat
+git pull origin feat
+
+git checkout practice/dawn-omorix-record-test -- assets src/scripts src/app.js src/index.js src/config/database.js package.json .env.example .nvmrc LICENSE
+
+# restore unoptimized list handler (baseline must be slow)
+git checkout feat -- src/controllers/productController.js
+
+rm -rf .github/workflows
+
+git add assets src/scripts src/app.js src/index.js src/config/database.js package.json .env.example .nvmrc LICENSE
+git add -u src/controllers/productController.js 2>/dev/null || true
+git status
+# sanity: no Promise.all in getAllProducts yet
+git commit -m "chore: staging assets, seed/bench, health boot; baseline list query"
+git push origin feat
+
+git push origin --delete practice/dawn-omorix-record-test
+git branch -D practice/dawn-omorix-record-test
+
+LOG_SQL=true PORT=8083 npm start
+# other terminal:
+node src/scripts/benchProducts.js http://127.0.0.1:8083 50 30
+# expect: FAIL budget
+
+# optional DataGrip:
+# DROP INDEX IF EXISTS products_active_created_idx;
+# DROP INDEX IF EXISTS products_active_price_idx;
+
+################################################################################
+# B) BASELINE — start API, bench, EXPLAIN
+################################################################################
+
+cd /Users/apple/Documents/BUYINBYTES-CODEBASES/omorix_backend
+LOG_SQL=true PORT=8083 npm start
+
+curl -s http://127.0.0.1:8083/health
+curl -s "http://127.0.0.1:8083/api/products?limit=2" | head -c 300; echo
+node src/scripts/benchProducts.js http://127.0.0.1:8083 50 30
+
+# DataGrip → File → Open (pick data source, run one statement):
+# assets/datagrip_before.sql
+# assets/datagrip_sequelize_logged.sql
+
+################################################################################
+# C) IMPLEMENT — code + indexes + re-bench
+################################################################################
+
+# replace getAllProducts with body from assets/GET_ALL_PRODUCTS_FIXED.js
+# DataGrip → assets/datagrip_after_index.sql (auto-commit on; one CREATE at a time)
+
+# Ctrl+C API, then:
+LOG_SQL=true PORT=8083 npm start
+node src/scripts/benchProducts.js http://127.0.0.1:8083 50 30
+# expect: PASS budget
+
+################################################################################
+# D) BRANCH — workflow, push, Actions, live checks
+################################################################################
+
+git checkout -b dawn/omorix-staging
+mkdir -p .github/workflows
+cp assets/deploy-omorix-staging.COMPLETE.yml .github/workflows/deploy-omorix-staging.yml
+git add -A
+# skip .env
+git status
+git commit -m "fix product list latency and add staging deploy workflow"
+git push -u origin dawn/omorix-staging
+# GitHub → Actions → Deploy Omorix Staging
+
+# first-time host (if needed):
+ssh -i ~/.ssh/omorix_deploy root@159.198.40.120
+# mkdir -p /var/www/omorix.ispeed.pro
+# nginx site omorix.ispeed.pro → proxy 127.0.0.1:8083
+# certbot --nginx -d omorix.ispeed.pro
+
+dig +short omorix.ispeed.pro
+curl -s http://127.0.0.1:8083/health
+curl -s https://omorix.ispeed.pro/health
+curl -s -o /dev/null -w "%{http_code}\n" https://omorix.ispeed.pro/api-docs/
+# browser: https://omorix.ispeed.pro/api-docs/
+node src/scripts/benchProducts.js https://omorix.ispeed.pro 50 20
+pm2 list

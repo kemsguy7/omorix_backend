@@ -1,11 +1,22 @@
 import Sequelize from 'sequelize'
 import dotenv from 'dotenv'
+import path from 'path'
+import { fileURLToPath } from 'url'
 
-dotenv.config()
+// Always load omorix_backend/.env regardless of process cwd
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+dotenv.config({ path: path.resolve(__dirname, '../../.env') })
+
+if (!process.env.DATABASE_URL) {
+  throw new Error('DATABASE_URL is missing. Set it in omorix_backend/.env')
+}
 
 const sequelize = new Sequelize(process.env.DATABASE_URL, {
   dialect: 'postgres',
-  logging: process.env.NODE_ENV === 'development' ? console.log : false,
+  logging:
+    process.env.LOG_SQL === 'true' || process.env.NODE_ENV === 'development'
+      ? (msg) => console.log(msg)
+      : false,
   pool: {
     max: 5,
     min: 0,
@@ -16,7 +27,9 @@ const sequelize = new Sequelize(process.env.DATABASE_URL, {
     ssl: {
       require: true,
       rejectUnauthorized: false
-    }
+    },
+    // Prefer IPv4 — Supabase direct hosts are often IPv6-only on free tier
+    family: 4
   }
 })
 
