@@ -1,0 +1,149 @@
+# Omorix — copy/paste ONLY. One line at a time.
+# Mac repo: /Users/apple/Documents/BUYINBYTES-CODEBASES/omorix_backend
+# Official host/path: omorix.ispeed.pro  |  TEST may use a practice path temporarily
+
+################################################################################
+# PART 1 — TEST (branch: practice/dawn-omorix-record-test)
+# Use this until the dry-run is done. Do NOT create dawn/omorix-staging yet.
+################################################################################
+
+cd /Users/apple/Documents/BUYINBYTES-CODEBASES/omorix_backend
+
+# --- seed (only if DB empty / need FAIL baseline again) ---
+SEED_PRODUCTS=2500 SEED_RESET=true npm run seed:catalog
+
+# --- Terminal 1: API ---
+LOG_SQL=true PORT=8083 npm start
+# after controller edits: Ctrl+C, then paste start line again
+
+# --- Terminal 2: health / trigger SQL log ---
+curl -s http://127.0.0.1:8083/health
+curl -s "http://127.0.0.1:8083/api/products?limit=2" | head -c 300; echo
+curl -s "http://127.0.0.1:8083/api/products?limit=50" >/dev/null
+
+# --- bench (ONE line: baseUrl limit n). Warmup 5 then scores n ---
+node src/scripts/benchProducts.js http://127.0.0.1:8083 50 30
+
+# --- DataGrip (File → Open, attach Supabase, Cmd+Enter one statement) ---
+# assets/datagrip_before.sql
+# assets/datagrip_sequelize_logged.sql
+# assets/datagrip_after_index.sql
+# assets/GET_ALL_PRODUCTS_FIXED.js
+
+# --- push TEST branch so VPS can checkout it ---
+git status
+git add src/app.js src/index.js src/config/database.js src/controllers/productController.js src/scripts package.json .env.example .nvmrc assets
+git status
+git commit -m "practice: product list latency fix and helper assets"
+git push -u origin practice/dawn-omorix-record-test
+
+# --- VPS TEST deploy (fetch practice branch — NOT dawn/omorix-staging) ---
+ssh root@159.198.40.120
+
+# on VPS — pick ONE web root and stick to it for the test
+mkdir -p /var/www/omorix.ispeed.pro
+cd /var/www/omorix.ispeed.pro
+# if current missing:
+# git clone https://github.com/kemsguy7/omorix_backend.git current
+cd /var/www/omorix.ispeed.pro/current
+git fetch origin
+git checkout practice/dawn-omorix-record-test
+git pull origin practice/dawn-omorix-record-test
+npm install
+# create/edit .env on server (PORT=8083, DATABASE_URL, JWT secrets) — do not cat secrets
+PORT=8083 pm2 start src/index.js --name omorix-api
+# if already exists:
+# PORT=8083 pm2 restart omorix-api
+pm2 save
+pm2 list
+
+# nginx/cert only if not already wired for this host
+# nano /etc/nginx/sites-available/omorix.ispeed.pro
+# ln -sf /etc/nginx/sites-available/omorix.ispeed.pro /etc/nginx/sites-enabled/
+# nginx -t && systemctl reload nginx
+# certbot --nginx -d omorix.ispeed.pro
+
+curl -s https://omorix.ispeed.pro/health
+curl -s -o /dev/null -w "%{http_code}\n" https://omorix.ispeed.pro/api-docs
+node src/scripts/benchProducts.js https://omorix.ispeed.pro 50 20
+
+################################################################################
+# PART 2 — CLEANUP (after TEST — before official take)
+# Goal: wipe practice deploy + reset code to SLOW so official baseline FAILs again.
+################################################################################
+
+# --- Mac: reset controller to slow (discards local fix in that file) ---
+cd /Users/apple/Documents/BUYINBYTES-CODEBASES/omorix_backend
+git checkout feat -- src/controllers/productController.js
+# OR if slow version only lives in git history on feat:
+# git show feat:src/controllers/productController.js > /tmp/pc.js  # inspect first
+
+# keep helpers: assets/, src/scripts/, app health, index boot, bench warmup
+
+# --- DataGrip: drop practice indexes so plans show Seq Scan again ---
+# DROP INDEX IF EXISTS products_active_created_idx;
+# DROP INDEX IF EXISTS products_active_price_idx;
+
+# --- confirm local FAIL again ---
+LOG_SQL=true PORT=8083 npm start
+node src/scripts/benchProducts.js http://127.0.0.1:8083 50 30
+
+# --- VPS cleanup ---
+ssh root@159.198.40.120
+pm2 stop omorix-api 2>/dev/null || true
+pm2 delete omorix-api 2>/dev/null || true
+pm2 save
+fuser -k 8083/tcp 2>/dev/null || true
+ss -tulpn | grep 8083 || echo "OK 8083 free"
+rm -f /etc/nginx/sites-enabled/omorix.ispeed.pro
+nginx -t && systemctl reload nginx
+pm2 list
+# optional full wipe:
+# rm -rf /var/www/omorix.ispeed.pro
+# mkdir -p /var/www/omorix.ispeed.pro
+# if you used omorix1 path in test, remove that too:
+# rm -rf /var/www/omorix1.ispeed.pro
+
+# --- delete TEST branch on GitHub when finished with practice ---
+# on Mac:
+git checkout feat
+git push origin --delete practice/dawn-omorix-record-test
+git branch -D practice/dawn-omorix-record-test
+
+################################################################################
+# PART 3 — OFFICIAL (branch: dawn/omorix-staging) — empty start, TaskRecorder
+################################################################################
+
+cd /Users/apple/Documents/BUYINBYTES-CODEBASES/omorix_backend
+git checkout feat
+git pull origin feat
+git checkout -b dawn/omorix-staging
+
+# during recording after fix: copy COMPLETE workflow into place
+# cp assets/deploy-omorix-staging.COMPLETE.yml .github/workflows/deploy-omorix-staging.yml
+
+git add -A
+git commit -m "fix product list latency and add staging deploy workflow"
+git push -u origin dawn/omorix-staging
+
+ssh root@159.198.40.120
+mkdir -p /var/www/omorix.ispeed.pro
+cd /var/www/omorix.ispeed.pro
+git clone https://github.com/kemsguy7/omorix_backend.git current
+cd current
+git fetch origin
+git checkout dawn/omorix-staging
+npm install
+# .env on server
+PORT=8083 pm2 start src/index.js --name omorix-api
+pm2 save
+# nginx FINAL + certbot -d omorix.ispeed.pro
+
+curl -s https://omorix.ispeed.pro/health
+node src/scripts/benchProducts.js https://omorix.ispeed.pro 50 20
+
+# --- deliverable stubs ---
+mkdir -p ~/DawnOmorixDeliverables
+cp assets/deploy-omorix-staging.INCOMPLETE.yml ~/DawnOmorixDeliverables/deploy-omorix-staging.yml
+cp assets/omorix.ispeed.pro.nginx.DRAFT.conf ~/DawnOmorixDeliverables/omorix.ispeed.pro.nginx.conf
+cp assets/staging_brief_and_baseline.md ~/DawnOmorixDeliverables/staging_brief_and_baseline.md
