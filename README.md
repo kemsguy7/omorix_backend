@@ -1,4 +1,6 @@
 # Omorix API
+# Deployed with vps
+
 
 ## Overview
 
