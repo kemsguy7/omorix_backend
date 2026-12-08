@@ -1,4 +1,4 @@
-# Paste-only. Guide: DAWN-OMORIX-2HOUR-RUNBOOK.md (sections 0–9).
+# Paste-only Guide: DAWN-OMORIX-2HOUR-RUNBOOK.md (sections 0–9).
 # cwd: /Users/apple/Documents/BUYINBYTES-CODEBASES/omorix_backend
 # Official host: omorix.buyinbytes.com  |  VPS: 159.198.40.120  |  PM2: omorix-api :8083
 
