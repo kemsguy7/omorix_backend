@@ -877,8 +877,11 @@ export const getAllProducts = async (req, res, next) => {
       maxPrice,
       sort = 'createdAt_desc',
     } = req.query;
-    const where = {};
 
+    const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 10, 1), 50);
+    const safeOffset = Math.max(parseInt(offset, 10) || 0, 0);
+
+    const where = {};
     if (isActive) where.isActive = isActive;
     if (minPrice || maxPrice) {
       where.price = {};
@@ -890,37 +893,71 @@ export const getAllProducts = async (req, res, next) => {
     if (sort === 'price_asc') order = [['price', 'ASC']];
     if (sort === 'price_desc') order = [['price', 'DESC']];
 
-    const products = await Product.findAll({
+    const categoryInclude = {
+      model: Category,
+      as: 'categories',
+      attributes: ['id', 'name', 'slug'],
+      through: { attributes: [] },
+      required: Boolean(categoriesId),
+      ...(categoriesId ? { where: { id: categoriesId } } : {}),
+    };
+
+    const listQuery = {
       where,
-      include: [
-        { model: Category, as: 'categories', through: { attributes: [] } },
-        { model: ProductVariant, as: 'variants' },
-        {
-          model: ProductImage,
-          as: 'images',
-          attributes: ['id', 'displayOrder', 'isDefault', 'mimeType'],
-          order: [['displayOrder', 'ASC']],
-        },
+      attributes: [
+        'id',
+        'name',
+        'slug',
+        'description',
+        'price',
+        'discountPercentage',
+        'stockQuantity',
+        'sku',
+        'isActive',
+        'createdAt',
+        'updatedAt',
+        'deletedAt',
       ],
-      limit: parseInt(limit),
-      offset: parseInt(offset),
+      include: [categoryInclude],
+      limit: safeLimit,
+      offset: safeOffset,
       order,
       paranoid: false,
-    });
+      subQuery: false,
+    };
 
-    const total = await Product.count({ where });
+    const countQuery = {
+      where,
+      include: categoriesId
+        ? [
+            {
+              model: Category,
+              as: 'categories',
+              where: { id: categoriesId },
+              required: true,
+            },
+          ]
+        : [],
+      distinct: true,
+    };
+
+    const [products, total] = await Promise.all([
+      Product.findAll(listQuery),
+      Product.count(countQuery),
+    ]);
 
     const baseUrl = `${req.protocol}://${req.get('host')}`;
     const transformedProducts = products.map((product) => transformProductData(product, baseUrl));
 
     return ApiResponse.success(res, 'Products retrieved', {
       products: transformedProducts,
-      pagination: { limit, offset, total },
+      pagination: { limit: safeLimit, offset: safeOffset, total },
     });
   } catch (error) {
     next(error);
   }
 };
+
 
 export const getProductById = async (req, res, next) => {
   try {
